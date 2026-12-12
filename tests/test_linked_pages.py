@@ -51,8 +51,35 @@ def test_sublink_uses_normal_scanning_and_adds_findings_to_parent_website(monkey
     assert linked["scope"] == root and linked["url"] == url
     finding = {"rule_id": "label", "impact": "critical", "target": ["input"]}
     record = {"target": finding, "proposal": {"needs_review": False}, "verification": {"verdict": "rejected"}}
-    tickets.save_scan(linked, {"final_url": url, "items": [finding]}, {0: record})
+    manual = {"rule_id": "image-alt", "impact": "minor", "target": ["img"], "result_state": "person"}
+    tickets.save_scan(linked, {"final_url": url, "items": [manual, finding]}, {1: record})
     report = get_website(website)
     assert [ticket["path"] for ticket in report["tickets"]] == ["/policy/contact-us"]
     assert report["sublinks"][0]["scan_id"] == linked_id
-    assert client.get(f"/scan/{linked_id}", follow_redirects=False).headers["location"].startswith(f"/website/{website}")
+    destination = client.get(f"/scan/{linked_id}", follow_redirects=False).headers["location"]
+    assert client.get(f"/scan/{linked_id}/status").json()["next_url"] == destination
+    monkeypatch.setattr(web, "_can_contact", lambda site: True)
+    monkeypatch.setattr(web, "_public_report_base", lambda: "https://reports.example")
+    calls = []
+    def contacts(page):
+        calls.append(page["final_url"])
+        return [("support@example.org", url)]
+    monkeypatch.setattr(web, "find_contacts", contacts)
+    other = root + "/other"
+    other_id = tickets.create_scan(other, "")
+    other_item = {"rule_id": "button-name", "impact": "critical", "target": ["button"]}
+    tickets.save_scan(tickets.get_scan(other_id), {"final_url": other, "items": [other_item]},
+                      {0: {**record, "target": other_item}})
+    page = client.get(destination).text
+    assert "Linked page report" in page and "button-name on /other" not in page
+    assert page.index("label on /policy") < page.index("image-alt on /policy")
+    assert f"/scan/{linked_id}?details=1" in page
+    assert "https://reports.example" + destination in page
+    lookup = f"/website/{website}/email/lookup?scan={linked_id}"
+    assert lookup in page
+    draft = client.post(lookup)
+    assert calls == [url] and draft.status_code == 200
+    assert url in draft.text and "2 findings" in draft.text and destination in draft.text
+    assert "button-name on /other" not in draft.text
+    parent = client.get(f"/website/{website}").text
+    assert "View report for /policy/contact-us" in parent and "button-name on /other" in parent

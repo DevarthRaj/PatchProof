@@ -4,14 +4,15 @@
 {% block content %}
 <div{% if slides %} class="report-intro"{% endif %}>
 <div>
-<h1>Website report</h1>
-<p class="url">{{ site.origin }}</p>
+<h1>{{ "Linked page report" if site.page_url else "Website report" }}</h1>
+{% if site.page_url %}<a href="/website/{{ site.id }}">Back to website report</a>{% endif %}
+<p class="url">{{ site.page_url or site.origin }}</p>
 {% if scan_id %}
 <p id="stopwatch" data-tickets-ready hidden></p>
 <p><a href="/scan/{{ scan_id }}?details=1">View scan findings</a></p>
 {% endif %}
 {% if email_lookup %}
-<form class="actions" method="post" action="/website/{{ site.id }}/email/lookup">
+<form class="actions" method="post" action="/website/{{ site.id }}/email/lookup{% if site.scan_id %}?scan={{ site.scan_id }}{% endif %}">
   <button class="primary" type="submit">Find support email and draft an email</button>
 </form>
 {% endif %}
@@ -44,22 +45,22 @@
 {% endif %}
 </div>
 <section class="panel">
-  <h2>Tickets by priority</h2>
+  <h2>{{ "Page issues by priority" if site.page_url else "Tickets by priority" }}</h2>
   <p>Priority reflects the highest impact reported by axe for each ticket.</p>
-  {% if not site.tickets %}<p>No tickets have been created for this website.</p>{% endif %}
+  {% if site.page_url and not site.issues %}<p>No findings were recorded for this page.</p>{% elif not site.page_url and not site.tickets %}<p>No tickets have been created for this website.</p>{% endif %}
   <ol class="finding-list">
-    {% for ticket in site.tickets %}
+    {% for ticket in (site.issues if site.page_url else site.tickets) %}
     <li>
       <div class="finding-title">
         <strong class="pill">{{ ticket.impact|capitalize }}</strong>
-        <a href="/ticket/{{ ticket.id }}">{{ ticket.rule }} on {{ ticket.path }}</a>
+        {% if ticket.id %}<a href="/ticket/{{ ticket.id }}">{{ ticket.rule }} on {{ ticket.path }}</a>{% else %}<a href="/scan/{{ scan_id }}?details=1">{{ ticket.rule }} on {{ ticket.path }}</a>{% endif %}
       </div>
       <p>{{ ticket.count }} {{ "finding" if ticket.count == 1 else "findings" }} &middot; {{ ticket.state }}</p>
     </li>
     {% endfor %}
   </ol>
 </section>
-{% if dashboard_allowed(request) %}
+{% if dashboard_allowed(request) and not site.page_url %}
 <section class="panel">
   <h2>Linked pages</h2>
   {% if site.sublinks %}
@@ -71,7 +72,7 @@
       <form class="actions" method="post" action="/website/{{ site.id }}/scan-link">
         <input type="hidden" name="url" value="{{ link.url }}">
         <button type="submit" aria-label="Scan linked page {{ link.path }}">Scan page</button>
-        {% if link.scan_id %}<a href="/scan/{{ link.scan_id }}?details=1">View findings for {{ link.path }}</a>{% endif %}
+        {% if link.scan_id %}<a href="/website/{{ site.id }}?scan={{ link.scan_id }}">View report for {{ link.path }}</a>{% endif %}
       </form>
     </li>
     {% endfor %}

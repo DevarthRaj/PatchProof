@@ -240,11 +240,35 @@ function mountSlime(three, element) {
     let lastDraw = -Infinity;
     let contextAvailable = true;
 
+    const hero = element.dataset.slime === "hero";
+    let aimX = 0, aimY = 0, yaw = 0, pitch = 0, bounceStart = -Infinity;
+    if (hero) {
+        const jiggle = () => { bounceStart = performance.now(); };
+        element.addEventListener("pointerenter", jiggle);
+        element.addEventListener("pointerdown", jiggle);
+        element.addEventListener("pointermove", event => {
+            const rect = element.getBoundingClientRect();
+            aimX = (event.clientX - rect.left) / rect.width * 2 - 1;
+            aimY = (event.clientY - rect.top) / rect.height * 2 - 1;
+        });
+        element.addEventListener("pointerleave", () => { aimX = aimY = 0; });
+    }
+
     function render(now) {
         if (!contextAvailable) return;
         const mode = currentPhase();
         const time = reduceMotion.matches ? 0 : (now - phaseStart) / 1000;
-        moveBlob(blob, mode, time, mini);
+        if (hero) {
+            const elapsed = (now - bounceStart) / 1000;
+            const bounce = reduceMotion.matches || elapsed > 1.5 ? 0 : Math.sin(elapsed * 21) * Math.exp(-elapsed * 4);
+            yaw += (aimX * .52 - yaw) * .19;
+            pitch += (aimY * .23 - pitch) * .19;
+            blob.rotation.set(reduceMotion.matches ? 0 : pitch, reduceMotion.matches ? 0 : yaw, .1 + bounce * .12);
+            blob.scale.set(1 - bounce * .1, 1 + bounce * .17, 1);
+            blob.position.y = .06 + .027 * Math.sin(time * 1.8);
+        } else {
+            moveBlob(blob, mode, time, mini);
+        }
         drawVisor(visor, mode, time, rim);
         renderer.render(scene, camera);
     }
@@ -261,7 +285,7 @@ function mountSlime(three, element) {
         const width = element.clientWidth, height = element.clientHeight;
         if (!width || !height) return;
         const ratio = width / height;
-        const horizontal = Math.max((mini ? 1.12 : 1.28) * ratio, 1.45);
+        const horizontal = Math.max((hero ? .96 : mini ? 1.12 : 1.28) * ratio, 1.45);
         camera.left = -horizontal;
         camera.right = horizontal;
         camera.top = horizontal / ratio;

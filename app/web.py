@@ -157,18 +157,12 @@ def _ticket_view(request, ticket, error=None):
         for record in records for line in record["verification"]["diff"].splitlines()
     )
     site_id = ticket.get("website_id")
-    site = get_website(site_id) if site_id else None
-    subject, body = _website_message(request, site) if site else (
-        "Accessibility finding for review", "Hello, could you review this accessibility finding?"
-    )
     impacts = [record["target"].get("impact") or "unknown" for record in ticket["payload"]["records"]]
     return templates.TemplateResponse(request, "ticket.html", {
         "ticket": ticket, "error": error, "fix_count": len(records), "lines_changed": lines_changed,
         "ticket_name": "Form labels" if rule == "label" else rule.replace("-", " ").capitalize(),
         "targets": len(ticket["payload"]["records"]),
-        "email_subject": subject, "email_body": body, "email_lookup": bool(site and _can_contact(site)),
         "website_id": site_id, "priority": min(impacts, key=impact_rank),
-        "mailto": "mailto:?" + urlencode({"subject": subject, "body": body}),
         "can_recheck": (not REPLAY or bool(demo_slug(ticket["url"]))) and bool(verified_records(ticket)),
         "staged": bool(demo_slug(ticket["url"])),
     }, status_code=409 if error else 200)
@@ -366,15 +360,41 @@ def update_dashboard(request: Request, action: str = Form(), website_id: str = F
     return RedirectResponse("/dashboard", status_code=303)
 
 
+def _linked_report(site, report):
+    summary = report["summary"]
+    rows = {}
+    tickets = {ticket["id"]: ticket for ticket in site["tickets"]}
+    for item in summary["items"]:
+        ticket_id = item.get("ticket_id")
+        key = (item["rule_id"], ticket_id, "" if ticket_id else item.get("result_state", "person"))
+        if key not in rows:
+            rows[key] = {"id": ticket_id, "rule": key[0], "count": 0, "impact": "unknown",
+                         "path": urlsplit(summary["final_url"]).path or "/",
+                         "state": tickets[ticket_id]["state"] if ticket_id in tickets else
+                                  "Not attempted" if key[2] == "skipped" else "Needs human review"}
+        row = rows[key]
+        row["count"] += 1
+        if impact_rank(item.get("impact")) < impact_rank(row["impact"]):
+            row["impact"] = item["impact"]
+    findings = sorted(rows.values(), key=lambda row: (impact_rank(row["impact"]), row["rule"]))
+    return {**site, "page_url": summary["final_url"], "scan_id": report["id"], "issues": findings,
+            "tickets": [row for row in findings if row["id"]], "contact_page": {
+                "url": report["url"], "final_url": summary["final_url"]}}
+
+
 @router.get("/website/{identifier}")
 def website_report(request: Request, identifier: str, scan: str = ""):
     site = _website(identifier)
     report = get_scan(scan) if scan else None
     own_scan = report and _completed_report_path(report) == f"/website/{identifier}?scan={scan}"
+    if scan and not own_scan:
+        raise HTTPException(404, "Scan not found on this website.")
+    if own_scan and report.get("scope"):
+        site = _linked_report(site, report)
     image_scan, slides = (scan, report["summary"].get("slides", [])) if own_scan else latest_report_images(identifier)
     return templates.TemplateResponse(request, "website_report.html", {
         "image_scan": image_scan, "slides": slides,
-        "site": site, "email_lookup": bool(site["tickets"]) and _can_contact(site),
+        "site": site, "email_lookup": bool(site.get("issues", site["tickets"])) and _can_contact(site),
         "report_link": _report_link(request, site), "scan_id": scan if own_scan else None,
     })
 
@@ -409,9 +429,14 @@ def _can_contact(site):
             and site["origin"] != report_origin(UW_DEMO))
 
 
-def _mail_website(identifier):
+def _mail_website(identifier, scan=""):
     site = _website(identifier)
-    if not _can_contact(site) or not site["tickets"]:
+    if scan:
+        report = _scan(scan)
+        if not report.get("scope") or _completed_report_path(report) != f"/website/{identifier}?scan={scan}":
+            raise HTTPException(404, "Linked page report not found.")
+        site = _linked_report(site, report)
+    if not _can_contact(site) or not site.get("issues", site["tickets"]):
         raise HTTPException(403, "Support lookup and Gmail sending are available for public sites in live mode.")
     return site
 
@@ -430,15 +455,17 @@ def _public_report_base():
 
 def _report_link(request, site):
     base = _public_report_base()
-    if base:
-        return f"{base}/website/{site['id']}"
-    return str(request.url_for("website_report", identifier=site["id"]))
+    link = f"{base}/website/{site['id']}" if base else str(request.url_for("website_report", identifier=site["id"]))
+    return link + ("?scan=" + site["scan_id"] if site.get("scan_id") else "")
 
 
 def _website_message(request, site):
-    host = urlsplit(site["origin"]).netloc
+    host = site.get("page_url") or urlsplit(site["origin"]).netloc
     count = len(site["tickets"])
     count_phrase = f"{count} ticket" + ("s" if count != 1 else "")
+    if site.get("scan_id"):
+        count = sum(row["count"] for row in site["issues"])
+        count_phrase = f"{count} finding" + ("s" if count != 1 else "")
     body = (
         f"Hello,\n\nCould your team review the accessibility findings for {host}? "
         f"The report includes {count_phrase}, ordered by priority, with the evidence and suggested fixes.\n\n"
@@ -454,7 +481,7 @@ def _mail_page(request, site, *, error=None, contacts=(), flow=None, review="", 
     if recipient and not flow:
         if not _public_report_base():
             findings = []
-            for ticket in site["tickets"][:5]:
+            for ticket in site.get("issues", site["tickets"])[:5]:
                 findings.append(f"- {ticket['impact'].capitalize()}: {ticket['rule']} on {ticket['path'][:140]}")
             body = body.replace("\n\nThank you.", "\n\nHighest priority findings:\n" + "\n".join(findings) + "\n\nThank you.")
         compose_url = "https://mail.google.com/mail/?" + urlencode({
@@ -479,22 +506,22 @@ def legacy_ticket_email(identifier: str):
 
 
 @router.get("/website/{identifier}/email")
-def email_review(request: Request, identifier: str):
-    return lookup_email(request, identifier)
+def email_review(request: Request, identifier: str, scan: str = ""):
+    return lookup_email(request, identifier, scan)
 
 
 @router.post("/website/{identifier}/email/lookup")
-def lookup_email(request: Request, identifier: str):
-    site = _mail_website(identifier)
+def lookup_email(request: Request, identifier: str, scan: str = ""):
+    site = _mail_website(identifier, scan)
     try:
-        return _mail_page(request, site, contacts=find_contacts(site["tickets"][0]), looked=True)
+        return _mail_page(request, site, contacts=find_contacts(site.get("contact_page") or site["tickets"][0]), looked=True)
     except ScanError as exc:
         return _mail_page(request, site, error=str(exc), looked=True)
 
 
 @router.post("/website/{identifier}/email/connect")
-def connect_gmail(request: Request, identifier: str, recipient: str = Form(), account: str = Form(default="")):
-    site = _mail_website(identifier)
+def connect_gmail(request: Request, identifier: str, recipient: str = Form(), account: str = Form(default=""), scan: str = ""):
+    site = _mail_website(identifier, scan)
     config = gmail.settings()
     if not config or origin(config[2]) != origin(str(request.url)):
         return _mail_page(request, site, error="Open PatchProof at its configured Gmail redirect address.")
@@ -505,13 +532,17 @@ def connect_gmail(request: Request, identifier: str, recipient: str = Form(), ac
         return _mail_page(request, site, error="Enter valid email addresses before connecting Gmail.")
     try:
         subject, body = _website_message(request, site)
-        target, browser = gmail.authorize(config, identifier, recipient, subject, body, account)
+        target, browser = gmail.authorize(config, _delivery_scope(identifier, scan), recipient, subject, body, account)
     except gmail.GmailError as exc:
         return _mail_page(request, site, error=str(exc))
     response = RedirectResponse(target, status_code=303, headers={"Referrer-Policy": "no-referrer"})
     response.set_cookie(gmail.COOKIE, browser, max_age=gmail.TTL, httponly=True,
                         secure=config[2].startswith("https://"), samesite="lax")
     return response
+
+
+def _delivery_scope(identifier, scan):
+    return f"{identifier}:{scan}" if scan else identifier
 
 
 @router.get("/gmail/callback")
@@ -523,32 +554,34 @@ def gmail_callback(request: Request, state: str = "", code: str = ""):
         flow = gmail.take(state, request.cookies.get(gmail.COOKIE), "authorization")
     except gmail.GmailError as exc:
         raise HTTPException(400, str(exc), headers={"Referrer-Policy": "no-referrer"}) from exc
-    site = _mail_website(flow.website_id)
+    identifier, _, scan = flow.website_id.partition(":")
+    site = _mail_website(identifier, scan)
     if not code:
         return _mail_page(request, site, error="Google sign-in was cancelled.")
     try:
         review = gmail.exchange(config, flow, code)
     except gmail.GmailError as exc:
         return _mail_page(request, site, error=str(exc))
-    return RedirectResponse(f"/website/{site['id']}/email/confirm?review={review}", status_code=303,
+    query = urlencode({"review": review, **({"scan": scan} if scan else {})})
+    return RedirectResponse(f"/website/{identifier}/email/confirm?{query}", status_code=303,
                             headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
 
 
 @router.get("/website/{identifier}/email/confirm")
-def confirm_email(request: Request, identifier: str, review: str):
-    site = _mail_website(identifier)
+def confirm_email(request: Request, identifier: str, review: str, scan: str = ""):
+    site = _mail_website(identifier, scan)
     try:
-        flow = gmail.take(review, request.cookies.get(gmail.COOKIE), "send", identifier, consume=False)
+        flow = gmail.take(review, request.cookies.get(gmail.COOKIE), "send", _delivery_scope(identifier, scan), consume=False)
     except gmail.GmailError as exc:
         return _mail_page(request, site, error=str(exc))
     return _mail_page(request, site, flow=flow, review=review)
 
 
 @router.post("/website/{identifier}/email/send")
-def send_email(request: Request, identifier: str, review: str = Form()):
-    site = _mail_website(identifier)
+def send_email(request: Request, identifier: str, review: str = Form(), scan: str = ""):
+    site = _mail_website(identifier, scan)
     try:
-        flow = gmail.take(review, request.cookies.get(gmail.COOKIE), "send", identifier)
+        flow = gmail.take(review, request.cookies.get(gmail.COOKIE), "send", _delivery_scope(identifier, scan))
         gmail.send(flow)
     except gmail.GmailError as exc:
         return _mail_page(request, site, error=str(exc))

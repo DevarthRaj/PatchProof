@@ -1,27 +1,21 @@
 {% extends "base.html" %}
 {% block page_scripts %}<script type="module" src="/static/slime.js"></script>{% endblock %}
-{% block brand_companion %}
-<span class="slime-stage slime-mini" data-slime="mini" aria-hidden="true"><span class="slime-fallback"></span></span>
-{% endblock %}
 {% block content %}
 <div class="landing">
-  <section class="landing-heading">
-    <h1>Report a web<br class="landing-heading-break"> accessibility issue</h1>
-    <p class="intro">{{ pitch }}</p>
-  </section>
-  <div class="intake landing-intake">
-    <div class="landing-art">
-      <img src="/static/puzzled-slime.png" alt="" fetchpriority="high">
-    </div>
-    <section class="panel">
+  <div class="landing-split">
+    <section class="landing-heading">
+      <h1>Find accessibility issues on public pages</h1>
+      <p class="intro">Scan a page, see who gets stuck, and give developers a fix ticket they can check.</p>
+      <div class="slime-stage landing-mascot" data-slime="hero" aria-hidden="true"><span class="slime-fallback"></span></div>
+    </section>
+    <section class="panel" aria-label="Scan a public page">
       <form action="/scan" method="post">
         {% if error %}<p id="form-error" class="error" role="alert">{{ error }}</p>{% endif %}
         <label for="url">Public page URL</label>
         <input id="url" name="url" type="url" maxlength="2048" required placeholder="https://…" value="{{ url }}"
                {% if error %}aria-describedby="form-error"{% endif %}>
         <label for="note">What happened? <span class="muted">(optional)</span></label>
-        <textarea id="note" name="note" rows="4" maxlength="1000" aria-describedby="note-help">{{ note }}</textarea>
-        <p class="muted field-help" id="note-help">Describe what you tried and where you got stuck.</p>
+        <textarea id="note" name="note" rows="4" maxlength="1000" placeholder="Describe what you tried and where you got stuck.">{{ note }}</textarea>
         <button class="primary" type="submit">Scan page</button>
         <fieldset class="samples">
           <legend>Try a demo</legend>
@@ -34,6 +28,11 @@
         </fieldset>
       </form>
     </section>
+  </div>
+  <div class="landing-steps">
+    <section class="panel"><h2>1. Report a page</h2><p>Paste a public URL. Add the task you were trying to complete.</p></section>
+    <section class="panel"><h2>2. Review fix tickets</h2><p>See issues ranked by impact, with the proposed changes and their sandbox checks.</p></section>
+    <section class="panel"><h2>3. Recheck a fix</h2><p>After deployment, check the live page to see whether the reported issue has cleared.</p></section>
   </div>
 </div>
 {% endblock %}

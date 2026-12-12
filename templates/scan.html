@@ -26,7 +26,7 @@
   <noscript><p>Refresh this page to check the scan status.</p></noscript>
 {% else %}
   {% set summary = scan.summary %}
-  {% if website_id %}<p><a href="/website/{{ website_id }}">View website report and prioritized tickets</a></p>{% endif %}
+  {% if website_id %}<p><a href="/website/{{ website_id }}{% if scan.scope %}?scan={{ scan.id }}{% endif %}">View website report and prioritized tickets</a></p>{% endif %}
   {% if summary["items"]|selectattr("ticket_id","defined")|list %}<p id="stopwatch" data-tickets-ready hidden></p>{% endif %}
   {% set checked, rejected, person, skipped = groups.checked|length, groups.rejected|length, groups.person|length, groups.skipped|length %}
   <p>{{ checked + rejected + person + skipped }} problems were found on this page. {{ checked }} have checked fixes, {{ rejected }} were rejected, and {{ person }} need a person, and {{ skipped }} {{ "was" if skipped == 1 else "were" }} not attempted.</p>

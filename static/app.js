@@ -98,9 +98,4 @@ for (const button of document.querySelectorAll("[data-copy]")) {
     });
 }
 
-const draftButton = document.getElementById("show-draft");
-draftButton?.addEventListener("click", () => {
-    const draft = document.getElementById("email-draft");
-    draft.hidden = !draft.hidden;
-    draftButton.setAttribute("aria-expanded", String(!draft.hidden));
-});
+

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Email support | PatchProof{% endblock %}
 {% block content %}
-<a class="back" href="/website/{{ site.id }}">Back to website report</a>
+<a class="back" href="/website/{{ site.id }}{% if site.scan_id %}?scan={{ site.scan_id }}{% endif %}">Back to {{ "linked page" if site.scan_id else "website" }} report</a>
 <h1>Email support</h1>
 {% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
 {% if sent %}
@@ -22,10 +22,10 @@
     {% if compose_url %}<p>To {{ recipient }}</p>{% endif %}
     {% if sender %}<p>From {{ sender }}</p>{% endif %}
     <p><strong>{{ subject }}</strong></p>
-    <pre id="email-copy" tabindex="0" aria-label="Email message">{{ body }}</pre>
+    <div class="email-preview" id="email-copy" role="region" aria-label="Email message">{{ body }}</div>
     {% if sender %}
     <p>To {{ recipient }}</p>
-    <form method="post" action="/website/{{ site.id }}/email/send">
+    <form method="post" action="/website/{{ site.id }}/email/send{% if site.scan_id %}?scan={{ site.scan_id }}{% endif %}">
       <input type="hidden" name="review" value="{{ review }}">
       <button class="primary" type="submit">Send email</button>
     </form>
@@ -35,7 +35,7 @@
     {% if gmail_configured and not local_report_link %}
     <details>
       <summary>Send from PatchProof with a connected Google account</summary>
-    <form method="post" action="/website/{{ site.id }}/email/connect">
+    <form method="post" action="/website/{{ site.id }}/email/connect{% if site.scan_id %}?scan={{ site.scan_id }}{% endif %}">
       <label for="recipient">Support email</label>
       <input id="recipient" type="email" name="recipient" value="{{ contacts[0][0] if contacts else '' }}" maxlength="254" required>
       <label for="account">Your Google account email (optional)</label>

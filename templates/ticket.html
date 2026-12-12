@@ -66,21 +66,6 @@
   </ol></details>
   <p><a href="/ticket/{{ ticket.id }}">Ticket link</a></p>
 </section>
-<section class="panel">
-  <h2>Email draft</h2>
-  {% if email_lookup %}<p><a href="/website/{{ website_id }}/email">Find support email and draft an email</a></p>{% endif %}
-  <button type="button" id="show-draft" aria-expanded="false" aria-controls="email-draft">Create email draft</button>
-  <div id="email-draft" hidden>
-    <pre id="email-copy">Subject: {{ email_subject }}
-
-{{ email_body }}</pre>
-    <div class="actions copy-row">
-      <button type="button" data-copy="email-copy">Copy email draft</button>
-      <a href="{{ mailto }}">Open draft in email app</a>
-      <p class="copy-status" role="status" aria-live="polite"></p>
-    </div>
-  </div>
-</section>
 {% for record in ticket.payload.records %}
   {% set verification = record.verification %}
   {% set record_number = loop.index %}
