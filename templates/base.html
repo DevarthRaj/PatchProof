@@ -14,7 +14,7 @@
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header"><div class="wrap header-content">
     <a class="brand" href="/">{% block brand_companion %}{% endblock %}<span>PatchProof</span></a>
-    {% if dashboard_allowed(request) %}<a href="/dashboard">Dashboard</a>{% endif %}
+    {% if dashboard_allowed(request) %}<a href="/dashboard">Dashboard</a> <a href="/logs">Logs</a>{% endif %}
     {% if replay %}<span class="pill">Replay mode</span>{% endif %}
     <button type="button" id="theme-toggle" class="theme-toggle" hidden></button>
   </div></header>

@@ -136,7 +136,11 @@ def run_axe(page):
                 page_lang: language, captcha: captcha(element)
             };
         }));
-        return {violations, page_lang: language, incomplete: results.incomplete.map(rule => rule.id)};
+        const incompleteTargets = results.incomplete.flatMap(rule =>
+            rule.nodes.map(node => ({rule_id: rule.id, target: node.target}))
+        );
+        return {violations, page_lang: language, incomplete: results.incomplete.map(rule => rule.id),
+                incomplete_targets: incompleteTargets};
     }""")
 
 

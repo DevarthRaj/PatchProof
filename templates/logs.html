@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Finding logs | PatchProof{% endblock %}
+{% block content %}
+<h1>Finding logs</h1>
+<a href="/logs/download" download="patchproof-finding-logs.txt">Download all logs (.txt)</a>
+{% for scan in scans %}
+<section class="panel">
+  <h2 class="url">{{ scan.url }}</h2>
+  <a href="/scan/{{ scan.id }}?details=1">Open scan findings</a>
+  {% for label, entries in scan.groups.items() %}
+  <details{% if entries and loop.index == 2 %} open{% endif %}>
+    <summary>{{ label }} ({{ entries|length }})</summary>
+    {% if entries %}
+    <ul class="finding-list">
+      {% for entry in entries %}
+      <li><strong>{{ entry.rule }}</strong>{% if entry.selector %} &middot; <code class="url">{{ entry.selector }}</code>{% endif %}
+        <p>{{ entry.reason }}</p>
+        {% if entry.ticket %}<a href="/ticket/{{ entry.ticket }}">Open {{ entry.rule }} ticket</a>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p>No findings in this group.</p>{% endif %}
+  </details>
+  {% endfor %}
+</section>
+{% else %}
+<p>No completed scans to show.</p>
+{% endfor %}
+{% if next_page %}<a href="/logs?before={{ next_page }}">Older scans</a>{% endif %}
+{% endblock %}

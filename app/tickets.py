@@ -35,6 +35,17 @@ def get_scan(identifier):
     return scan
 
 
+def completed_scan_page(before=0, limit=5):
+    with db() as connection:
+        rows = connection.execute("""
+            SELECT rowid AS sequence, id, url, summary FROM scans
+            WHERE state = 'Complete' AND summary IS NOT NULL AND (? = 0 OR rowid < ?)
+            ORDER BY rowid DESC LIMIT ?
+        """, (before, before, limit + 1)).fetchall()
+    scans = [{**dict(row), "summary": json.loads(row["summary"])} for row in rows[:limit]]
+    return scans, scans[-1]["sequence"] if len(rows) > limit else None
+
+
 def get_ticket(identifier):
     ticket = _row("tickets", identifier)
     if ticket:

@@ -1,10 +1,11 @@
+import json
 import os
 import re
 from collections import Counter
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 
 from app import gmail
@@ -12,8 +13,8 @@ from app.contact import find_contacts, valid_email
 from app.explain import explain_with_gemini
 from app.config import DATA_DIR, DEMO_BASE_URL, PITCH, REPLAY, ROOT, UW_DEMO
 from app.network import ScanError, validate_url
-from app.sites import get_website, impact_rank, remove_from_dashboard, report_origin, site_for_url, sublink_exists, websites
-from app.tickets import TicketActionError, advance, claim_recheck, create_scan, get_scan, get_ticket, record_event, verified_records
+from app.sites import latest_report_images, get_website, impact_rank, remove_from_dashboard, report_origin, site_for_url, sublink_exists, websites
+from app.tickets import TicketActionError, advance, claim_recheck, completed_scan_page, create_scan, get_scan, get_ticket, record_event, verified_records
 from app.workflow import run_recheck, run_scan
 from demo_site.routes import PAGES, demo_slug, origin
 
@@ -28,6 +29,8 @@ EXPERIENCE = {
     "link-in-text-block": ("A person who cannot distinguish the link colour may miss the link in the paragraph.", "1.4.1 Use of Color"),
     "region": ("A person navigating by page regions may miss content outside those regions.", ""),
     "page-has-heading-one": ("A person navigating by headings may have trouble locating the page?s main topic.", ""),
+    "tabindex": ("Someone using a keyboard may jump between controls in an unexpected order.", ""),
+    "meta-viewport": ("Someone with low vision may be unable to zoom in to read the page on a phone.", "1.4.4 Resize Text"),
     "landmark-one-main": ("A person navigating by landmarks may have trouble jumping to the main content.", ""),
     "captcha": ("A person who cannot read the challenge may be unable to submit the form.", "1.1.1 Non-text Content"),
 }
@@ -84,6 +87,29 @@ def _completed_report_path(scan):
     return f"/website/{website_id}?scan={scan['id']}" if website_id else None
 
 
+def _finding_state(item, ticket_lookup):
+    key = item.get("result_state")
+    if key is None:
+        key = "skipped" if item["not_attempted"] else "person"
+        if item.get("ticket_id") and item["bucket"] == 1:
+            ticket = ticket_lookup(item["ticket_id"])
+            if ticket:
+                record = next((r for r in ticket["payload"]["records"] if r["target"]["target"] == item["target"]), None)
+                if record:
+                    key = "checked" if record["verification"]["verdict"].startswith("verified_") else "rejected"
+    if key == "rejected" and not item.get("verification_reason") and item.get("ticket_id"):
+        ticket = ticket_lookup(item["ticket_id"])
+        if ticket:
+            for record in ticket["payload"]["records"]:
+                target = record["target"]
+                check = record["verification"]
+                if (target["target"] == item["target"] and target["html"] == item["html"]
+                        and record["proposal"] == item.get("proposal") and check["verdict"] == "rejected"):
+                    item["verification_reason"] = "Linked ticket: " + check["reason"]
+                    break
+    return key
+
+
 @router.get("/scan/{identifier}")
 def show_scan(request: Request, identifier: str, details: bool = False):
     report = _scan(identifier)
@@ -93,15 +119,7 @@ def show_scan(request: Request, identifier: str, details: bool = False):
     groups = {key: [] for key in ("checked", "rejected", "person", "skipped")}
     for index, item in enumerate((report["summary"] or {}).get("items", [])):
         item["explain_index"] = index
-        key = item.get("result_state")
-        if key is None:
-            key = "skipped" if item["not_attempted"] else "person"
-            if item.get("ticket_id") and item["bucket"] == 1:
-                ticket = get_ticket(item["ticket_id"])
-                if ticket:
-                    record = next((r for r in ticket["payload"]["records"] if r["target"]["target"] == item["target"]), None)
-                    if record:
-                        key = "checked" if record["verification"]["verdict"].startswith("verified_") else "rejected"
+        key = _finding_state(item, get_ticket)
         groups[key].append(item)
     for items in groups.values():
         items.sort(key=lambda item: impact_rank(item.get("impact")))
@@ -164,7 +182,7 @@ def show_ticket(request: Request, identifier: str):
 
 
 def _explanation_view(request, item, back):
-    key = "captcha" if item.get("captcha") else item["rule_id"]
+    key = "captcha" if "CAPTCHA" in (item.get("reason") or "") else item["rule_id"]
     guidance = EXPERIENCE.get(key, ("", ""))[0] or item.get("description", "")
     generated = explain_with_gemini(item, guidance) if _dashboard_allowed(request) else None
     text = generated or guidance or "The automated check flagged this element. Review the result to determine who it affects."
@@ -246,6 +264,89 @@ def dashboard(request: Request):
     return templates.TemplateResponse(request, "dashboard.html", {"websites": websites()})
 
 
+def _group_log_findings(scans):
+    tickets = {}
+
+    def ticket_lookup(identifier):
+        if identifier not in tickets:
+            tickets[identifier] = get_ticket(identifier)
+        return tickets[identifier]
+
+    for scan in scans:
+        groups = {"Accepted": [], "Rejected": [], "Human decision needed": []}
+        for item in scan.pop("summary").get("items", []):
+            state = _finding_state(item, ticket_lookup)
+            if state == "skipped":
+                continue
+            if state == "checked":
+                label = "Accepted"
+                reason = "The sandbox check cleared this finding."
+                if item.get("verification_verdict") == "verified_two_engines":
+                    reason = "Rule-verified by two engines. Both checks cleared the finding in the sandbox."
+                elif item.get("verification_verdict") == "verified_single_engine":
+                    reason = "Axe cleared the finding in the sandbox. Only one engine confirmed this fix."
+            elif state == "rejected":
+                label = "Rejected"
+                reason = item.get("verification_reason") or "The reason was not saved with this scan."
+            else:
+                label = "Human decision needed"
+                reason = (item.get("proposal") or {}).get("reason") or item.get("reason")
+                if not reason:
+                    reason = "The reason was not saved with this scan."
+            groups[label].append({"rule": item["rule_id"], "selector": item.get("selector"),
+                                  "ticket": item.get("ticket_id"), "reason": reason,
+                                  "problem": item.get("description"),
+                                  "operations": (item.get("proposal") or {}).get("operations", [])})
+        scan["groups"] = groups
+
+
+@router.get("/logs")
+def scan_logs(request: Request, before: int = 0):
+    if not _dashboard_allowed(request):
+        raise HTTPException(404)
+    if before < 0 or before > 2**63 - 1:
+        raise HTTPException(422, "Invalid log page.")
+    scans, next_page = completed_scan_page(before)
+    _group_log_findings(scans)
+    return templates.TemplateResponse(request, "logs.html", {"scans": scans, "next_page": next_page})
+
+
+def _log_text():
+    yield "PatchProof finding logs\n"
+    before = 0
+    while True:
+        scans, before = completed_scan_page(before)
+        _group_log_findings(scans)
+        if not scans:
+            yield "No completed scans.\n"
+        for scan in scans:
+            lines = ["", f"Website: {scan['url']}", f"Scan: {scan['id']}"]
+            for outcome, entries in scan["groups"].items():
+                lines.extend(["", f"{outcome} ({len(entries)})"])
+                for entry in entries:
+                    lines.extend(["", f"Rule: {entry['rule']}"])
+                    if entry["problem"]:
+                        lines.append(f"Problem: {entry['problem']}")
+                    if entry["selector"]:
+                        lines.append(f"Element: {entry['selector']}")
+                    if entry["operations"]:
+                        lines.append("Proposed fix: " + json.dumps(entry["operations"], ensure_ascii=False))
+                    lines.append(f"Reason: {entry['reason']}")
+            yield "\n".join(lines) + "\n"
+        if before is None:
+            break
+
+
+@router.get("/logs/download")
+def download_logs(request: Request):
+    if not _dashboard_allowed(request):
+        raise HTTPException(404)
+    return StreamingResponse(_log_text(), media_type="text/plain; charset=utf-8", headers={
+        "Content-Disposition": 'attachment; filename="patchproof-finding-logs.txt"',
+        "Cache-Control": "no-store",
+    })
+
+
 @router.post("/dashboard")
 def update_dashboard(request: Request, action: str = Form(), website_id: str = Form(default="")):
     if not _dashboard_allowed(request):
@@ -270,10 +371,25 @@ def website_report(request: Request, identifier: str, scan: str = ""):
     site = _website(identifier)
     report = get_scan(scan) if scan else None
     own_scan = report and _completed_report_path(report) == f"/website/{identifier}?scan={scan}"
+    image_scan, slides = (scan, report["summary"].get("slides", [])) if own_scan else latest_report_images(identifier)
     return templates.TemplateResponse(request, "website_report.html", {
+        "image_scan": image_scan, "slides": slides,
         "site": site, "email_lookup": bool(site["tickets"]) and _can_contact(site),
         "report_link": _report_link(request, site), "scan_id": scan if own_scan else None,
     })
+
+
+@router.get("/website/{identifier}/images/{scan}/{index}.jpg")
+def report_image(identifier: str, scan: str, index: int):
+    if not re.fullmatch(r"[0-9a-f]{32}", scan) or not 0 <= index < 6:
+        raise HTTPException(404)
+    summary = (_scan(scan)["summary"] or {})
+    if summary.get("website_id") != identifier or index >= len(summary.get("slides", [])):
+        raise HTTPException(404)
+    path = DATA_DIR / "report_images" / scan / f"{index}.jpg"
+    if not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path, media_type="image/jpeg")
 
 
 @router.post("/website/{identifier}/scan-link")

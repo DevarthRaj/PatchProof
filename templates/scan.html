@@ -29,11 +29,12 @@
   {% if website_id %}<p><a href="/website/{{ website_id }}">View website report and prioritized tickets</a></p>{% endif %}
   {% if summary["items"]|selectattr("ticket_id","defined")|list %}<p id="stopwatch" data-tickets-ready hidden></p>{% endif %}
   {% set checked, rejected, person, skipped = groups.checked|length, groups.rejected|length, groups.person|length, groups.skipped|length %}
-  <p>{{ checked + rejected + person + skipped }} problems were found on this page. {{ checked }} have checked fixes, {{ rejected }} were rejected, and {{ person + skipped }} need a person.</p>
+  <p>{{ checked + rejected + person + skipped }} problems were found on this page. {{ checked }} have checked fixes, {{ rejected }} were rejected, and {{ person }} need a person, and {{ skipped }} {{ "was" if skipped == 1 else "were" }} not attempted.</p>
   <div class="number-grid">
     <div class="panel"><span aria-hidden="true">?</span> <strong>{{ checked }}</strong> Fixed and checked</div>
     <div class="panel"><span aria-hidden="true">?</span> <strong>{{ rejected }}</strong> Rejected</div>
-    <div class="panel"><span aria-hidden="true">!</span> <strong>{{ person + skipped }}</strong> Needs a person</div>
+    <div class="panel"><span aria-hidden="true">!</span> <strong>{{ person }}</strong> Needs a person</div>
+    <div class="panel"><span aria-hidden="true">&ndash;</span> <strong>{{ skipped }}</strong> Not attempted</div>
   </div>
   <div class="actions metadata"><span class="pill">{{ summary.engine_mode }}</span><span>{{ summary.llm }}</span>
     {% if summary.lang %}<span>Page language <code>{{ summary.lang }}</code></span>{% endif %}
@@ -56,11 +57,13 @@
       <h2><span aria-hidden="true">{{ icon }}</span> {{ title }}</h2>
       <ul class="finding-list">
         {% for item in groups[key] %}
-          {% set explanation = experience.get("captcha" if item.captcha or "CAPTCHA" in (item.reason or "") else item.rule_id) %}
+          {% set explanation = experience.get("captcha" if "CAPTCHA" in (item.reason or "") else item.rule_id) %}
           <li>
             <p><strong>{{ explanation[0] if explanation else item.rule_id }}</strong></p>
             <small class="muted">{{ item.rule_id }}{% if explanation and explanation[1] %} ? WCAG {{ explanation[1] }}{% endif %}</small>
-            {% if item.reason %}<p>{{ item.reason }}</p>
+            {% if key == "rejected" %}<p><strong>Why this failed</strong> &middot; <code>{{ item.selector }}</code></p>
+              <p>{{ item.verification_reason or "The verification reason was not saved with this scan." }}</p>
+            {% elif item.reason %}<p>{{ item.reason }}</p>
             {% elif item.proposal and item.proposal.reason %}<p>{{ item.proposal.reason }}</p>{% endif %}
             {% if item.ticket_id %}<p><a href="/ticket/{{ item.ticket_id }}">Open {{ item.rule_id }} ticket</a></p>{% endif %}
             <form method="post" action="/scan/{{ scan.id }}/explain">

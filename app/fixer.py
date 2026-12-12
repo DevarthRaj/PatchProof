@@ -2,7 +2,8 @@ import re
 import unicodedata
 from collections import Counter
 
-from app.triage import TargetTag, classify
+from app.rule_fixes import special_fix
+from app.triage import STRUCTURAL_REVIEW, TargetTag, classify
 
 SCRIPTS = {
     "DEVANAGARI": "hi", "MALAYALAM": "ml", "TAMIL": "ta", "BENGALI": "bn",
@@ -34,7 +35,7 @@ def label_hint(value, *, identifier=False):
     return value[0].upper() + value[1:]
 
 
-def propose(violation, *, visible_text="", nearby="", llm=None, mode="rules"):
+def propose(violation, *, visible_text="", nearby="", llm=None, mode="rules", rule_context=None):
     item = classify(violation)
     rule, selector, bucket = item["rule_id"], item["selector"], item["bucket"]
     proposal = {"operations": [], "source": "rule", "needs_review": bucket == 2,
@@ -47,6 +48,12 @@ def propose(violation, *, visible_text="", nearby="", llm=None, mode="rules"):
             return {**proposal, "source": "naive", "reason": "Constructed naming baseline only."}
         attr, value = "aria-labelledby", "patchproof-constructed-missing-label"
         proposal["source"] = "naive"
+    elif rule in STRUCTURAL_REVIEW | {"color-contrast", "meta-viewport", "marquee"}:
+        target = TargetTag(item["html"])
+        operations, reason = special_fix(rule, selector, target.tag, target.attributes, rule_context or {})
+        if rule in {"region", "landmark-one-main"} and (rule_context or {}).get("main"):
+            proposal["needs_review"] = False
+        return {**proposal, "operations": operations, "reason": reason}
     elif rule.startswith("html-"):
         attr, value = "lang", guess_language(visible_text)
         proposal["unconfirmed"] = True
@@ -61,6 +68,7 @@ def propose(violation, *, visible_text="", nearby="", llm=None, mode="rules"):
         hints = [
             label_hint(attrs.get("placeholder")),
             label_hint(attrs.get("title")),
+            (rule_context or {}).get("link_name") if rule == "link-name" else None,
             label_hint(attrs.get("name"), identifier=True),
             label_hint(attrs.get("id"), identifier=True),
             label_hint(nearby),

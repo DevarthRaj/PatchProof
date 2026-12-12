@@ -90,6 +90,16 @@ def get_website(identifier):
     return {**dict(row), "tickets": _entries(tickets), "sublinks": links}
 
 
+def latest_report_images(identifier):
+    with db() as connection:
+        row = connection.execute("""
+            SELECT id, json_extract(summary, '$.slides') AS slides FROM scans
+            WHERE state = 'Complete' AND json_extract(summary, '$.website_id') = ?
+            ORDER BY rowid DESC LIMIT 1
+        """, (identifier,)).fetchone()
+    return (row["id"], json.loads(row["slides"] or "[]")) if row else (None, [])
+
+
 def websites():
     with db() as connection:
         rows = connection.execute("""

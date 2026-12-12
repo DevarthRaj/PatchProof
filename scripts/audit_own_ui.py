@@ -57,6 +57,9 @@ def audit_screens(listener):
                 assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
                 page.get_by_role("link", name="Dashboard").click()
                 record("Dashboard")
+                page.get_by_role("link", name="Logs", exact=True).click()
+                page.locator("details").first.evaluate("el => el.open = true")
+                record("Finding logs")
                 page.close()
     return results
 

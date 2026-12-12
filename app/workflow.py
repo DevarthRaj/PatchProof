@@ -5,7 +5,7 @@ from collections import defaultdict
 from playwright.sync_api import Error
 
 from app.config import REPLAY
-from app.llm import configured_llm
+from app.report_images import capture_slides
 from app.network import ScanError
 from app.fix_log import append_attempt
 from app.fixer import propose
@@ -13,7 +13,7 @@ from app.scanner import chromium, sandbox_copy, scan, scan_hosted_demo
 from app.sublinks import discover_sublinks
 from app.tickets import finish_recheck, get_scan, get_ticket, save_scan, scan_state, verified_records
 from app.triage import classify
-from app.verifier import HTMLCS_CODES, matching_codes, same_target, target_context, verify, verify_batch
+from app.verifier import HTMLCS_CODES, matching_codes, same_target, target_context, target_incomplete, verify, verify_batch
 from demo_site.routes import demo_slug, origin
 
 logger = logging.getLogger(__name__)
@@ -47,7 +47,6 @@ def extra_htmlcs(result, items):
 
 def run_scan(identifier):
     report = get_scan(identifier)
-    llm = configured_llm()
     scan_state(identifier, "Scanning")
     try:
         with chromium() as browser:
@@ -55,7 +54,7 @@ def run_scan(identifier):
             result = scan(report["url"], browser=browser, allowed_origin=scope)
             scan_state(identifier, "Sorting")
             items = [classify(item) for item in result["violations"]]
-            summary = {"items": items, "llm": llm.status, "engine_mode": result["engine_mode"],
+            summary = {"items": items, "llm": "Rule-based fixes", "engine_mode": result["engine_mode"],
                        "final_url": result["final_url"], "lang": result["page_lang"], "replay": REPLAY,
                        "htmlcs_extra": extra_htmlcs(result, items),
                        "sublinks": discover_sublinks(result["final_url"], result["rendered_html"])}
@@ -64,13 +63,15 @@ def run_scan(identifier):
                 summary["note_matches"] = match_note(page, report["note"])
                 for item in items:
                     if item["bucket"] != 3:
-                        item["proposal"] = propose(item, llm=llm, **target_context(page, item))
+                        item["proposal"] = propose(item, **target_context(page, item))
             scan_state(identifier, "Verifying")
             verification_by_index = {}
             batches = defaultdict(list)
             for index, item in enumerate(items):
                 if item.get("proposal", {}).get("operations"):
-                    batches[item["rule_id"]].append((index, item, item["proposal"]))
+                    # Check each contrast draft once, independent of other targets.
+                    group = (item["rule_id"], index if item["rule_id"] == "color-contrast" else None)
+                    batches[group].append((index, item, item["proposal"]))
             for batch in batches.values():
                 results = []
                 if len(batch) > 1:
@@ -104,12 +105,18 @@ def run_scan(identifier):
             for index, item in enumerate(items):
                 if item["not_attempted"]:
                     item["result_state"] = "skipped"
-                elif item["bucket"] != 1 or index not in attempts:
+                elif index not in attempts:
                     item["result_state"] = "person"
                 else:
-                    verdict = attempts[index]["verification"]["verdict"]
-                    item["result_state"] = "checked" if verdict.startswith("verified_") else "rejected"
-            summary["llm"] = llm.status
+                    record = attempts[index]
+                    verdict = record["verification"]["verdict"]
+                    if not verdict.startswith("verified_"):
+                        item["result_state"] = "rejected"
+                        item["verification_reason"] = record["verification"]["reason"]
+                    else:
+                        item["result_state"] = "person" if record["proposal"]["needs_review"] else "checked"
+                        item["verification_verdict"] = verdict
+            summary["slides"] = capture_slides(browser, result, items, identifier)
             save_scan(report, summary, attempts)
     except ScanError as exc:
         scan_state(identifier, "Failed", error=str(exc))
@@ -129,7 +136,7 @@ def _live_check(ticket):
                 target, verification = record["target"], record["verification"]
                 if any(same_target(item, target) for item in result["violations"]):
                     return False, f"Axe still reports {target['rule_id']} at {target['selector']}."
-                if page.locator(target["selector"]).count() != 1 or target["rule_id"] in result["incomplete"]:
+                if page.locator(target["selector"]).count() != 1 or target_incomplete(result, target):
                     return None, f"The re-check could not confirm the original target at {target['selector']}."
                 if verification["htmlcs_codes"]:
                     if result["htmlcs"] is None:

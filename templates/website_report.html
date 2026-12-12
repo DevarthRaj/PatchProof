@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Website report | PatchProof{% endblock %}
+{% block page_scripts %}{% if slides %}<script defer src="/static/report-carousel.js"></script>{% endif %}{% endblock %}
 {% block content %}
+<div{% if slides %} class="report-intro"{% endif %}>
+<div>
 <h1>Website report</h1>
 <p class="url">{{ site.origin }}</p>
 {% if scan_id %}
@@ -17,6 +20,29 @@
   <p class="copy-status" role="status" aria-live="polite"></p>
 </div>
 <p><a id="website-report-link" href="{{ report_link }}">{{ report_link }}</a></p>
+</div>
+{% if slides %}
+<section class="report-carousel" aria-label="Marked screenshots of {{ site.origin }}" data-report-carousel>
+  <div class="report-deck">
+    {% for slide in slides %}
+    <figure class="report-frame" data-position="{{ 'front' if loop.first else 'hidden' }}" aria-hidden="{{ 'false' if loop.first else 'true' }}">
+      <img src="/website/{{ site.id }}/images/{{ image_scan }}/{{ slide.index }}.jpg"
+           alt="{{ slide.rule }} on {{ slide.selector }}, marked with a {{ 'green' if slide.state == 'checked' else 'red' }} box">
+      <figcaption><span class="report-mark {{ 'checked' if slide.state == 'checked' else 'unresolved' }}"></span>
+        {{ {'checked':'Checked fix', 'rejected':'Rejected fix', 'person':'Needs human review', 'skipped':'Not attempted'}[slide.state] }}
+        &middot; {{ slide.rule }}</figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+  {% if slides|length > 1 %}<div class="report-controls" hidden>
+    <button type="button" data-prev aria-label="Previous screenshot">&lsaquo;</button>
+    <span data-count>1 / {{ slides|length }}</span>
+    <button type="button" data-next aria-label="Next screenshot">&rsaquo;</button>
+    <button type="button" data-play>Pause slideshow</button>
+  </div>{% endif %}
+</section>
+{% endif %}
+</div>
 <section class="panel">
   <h2>Tickets by priority</h2>
   <p>Priority reflects the highest impact reported by axe for each ticket.</p>
