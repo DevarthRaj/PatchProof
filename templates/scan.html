@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Scan results | PatchProof{% endblock %}
+{% block content %}
+<a class="back" href="/">New report</a>
+<h1>Scan results</h1>
+<p class="url">{{ scan.url }}</p>
+{% if scan.state == "Failed" %}
+  <p class="error" role="alert">{{ scan.error }}</p>
+{% elif not scan.summary %}
+  <div class="panel"><p role="status" aria-live="polite" data-poll="/scan/{{ scan.id }}/status">{{ scan.state }}</p></div>
+  <noscript><p>Refresh this page to check the scan status.</p></noscript>
+{% else %}
+  {% set summary = scan.summary %}
+  <div class="actions metadata"><span class="pill">{{ summary.engine_mode }}</span><span>{{ summary.llm }}</span>
+    {% if summary.lang %}<span>Page language <code>{{ summary.lang }}</code></span>{% endif %}
+  </div>
+  {% if scan.note %}
+  <section class="panel">
+    <h2>Complaint</h2>
+    <p class="note">{{ scan.note }}</p>
+    {% if summary.note_matches %}
+      <p>Keywords matched likely elements on the page.</p>
+      <ul>{% for selector in summary.note_matches %}<li><code>{{ selector }}</code></li>{% endfor %}</ul>
+    {% else %}
+      <p>No elements matched the note’s keywords.</p>
+    {% endif %}
+  </section>
+  {% endif %}
+  {% if not summary["items"] %}<p>Axe reported no findings on this rendered page.</p>{% endif %}
+  {% for title, bucket, unsupported in [("Automatic fixes", 1, false), ("Fix with human review", 2, false), ("Human decision", 3, false), ("Not attempted", 3, true)] %}
+    {% set group = summary["items"]|selectattr("bucket", "equalto", bucket)|selectattr("not_attempted", "equalto", unsupported)|list %}
+    <section class="panel findings">
+      <h2>{{ title }}</h2>
+      {% if group %}
+      <ul class="finding-list">
+        {% for item in group %}
+          <li>
+            <div class="finding-title"><strong><code>{{ item.rule_id }}</code></strong> <span class="pill">{{ item.impact or "Impact unavailable" }}</span></div>
+            {% if item.selector %}<p><code>{{ item.selector }}</code></p>{% endif %}
+            {% if item.reason %}<p>{{ item.reason }}</p>
+            {% elif item.proposal and item.proposal.reason %}<p>{{ item.proposal.reason }}</p>{% endif %}
+            {% if item.ticket_id %}<a href="/ticket/{{ item.ticket_id }}">Open {{ item.rule_id }} ticket</a>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="muted">No findings in this group.</p>{% endif %}
+    </section>
+  {% endfor %}
+  {% if summary.htmlcs_extra %}
+  <section class="panel">
+    <h2>Additional HTML_CodeSniffer findings</h2>
+    <p>Single-engine findings for human inspection.</p>
+    <ul>{% for message in summary.htmlcs_extra %}<li><code>{{ message.code }}</code>{% if message.selector %} at <code>{{ message.selector }}</code>{% endif %}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+{% endif %}
+{% endblock %}

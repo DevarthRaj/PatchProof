@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% macro evidence(verification) %}
+  {% if verification.reason %}<p>{{ verification.reason }}</p>{% endif %}
+  <dl class="engine-results">
+    <div><dt>Axe</dt><dd>{{ verification.axe }}</dd></div>
+    <div><dt>Second engine</dt><dd>{{ verification.htmlcs }}</dd></div>
+    <div><dt>Smoke check</dt><dd>{{ verification.smoke }}</dd></div>
+  </dl>
+  {% if verification.htmlcs_codes %}
+  <details><summary>Matching HTML_CodeSniffer codes</summary><ul>
+    {% for code in verification.htmlcs_codes %}<li><code>{{ code }}</code></li>{% endfor %}
+  </ul></details>
+  {% endif %}
+  {% if verification.diff %}
+  <h3>Rendered DOM diff</h3>
+  <p class="muted">Selector + snippet against the rendered page</p>
+  <pre tabindex="0" aria-label="Rendered DOM diff"><code>{{ verification.diff }}</code></pre>
+  {% endif %}
+  {% if verification.before_tree or verification.after_tree %}
+  <h3>Accessibility tree</h3>
+  <div class="tree-grid">
+    <div><h4>Before</h4><pre tabindex="0" aria-label="Accessibility tree before">{{ verification.before_tree or "No accessible node" }}</pre></div>
+    <div><h4>After</h4><pre tabindex="0" aria-label="Accessibility tree after">{{ verification.after_tree or "No accessible node" }}</pre></div>
+  </div>
+  {% endif %}
+{% endmacro %}
+{% block title %}Fix ticket | PatchProof{% endblock %}
+{% block content %}
+<a class="back" href="/">New report</a>
+<h1>Fix ticket</h1>
+<p class="url">{{ ticket.url }}</p>
+<section class="panel ticket-status">
+  <h2>Ticket status</h2>
+  <p class="pill">{{ ticket.state }}</p>
+  {% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
+  {% if ticket.live_message %}<p>{{ ticket.live_message }}</p>{% endif %}
+  {% if ticket.checking %}
+    <p role="status" aria-live="polite" data-poll="/ticket/{{ ticket.id }}/status">Live re-check in progress</p>
+    <noscript><p>Refresh this page to check the result.</p></noscript>
+  {% else %}
+    <form method="post" class="actions">
+      {% if ticket.state == "Verified in sandbox" %}
+      <button name="action" value="sent">Mark as sent to developer</button>
+      {% endif %}
+      {% if staged and can_recheck and ticket.state in ["Verified in sandbox", "Sent to developer", "Reopened"] %}
+      <button name="action" value="deploy">Mark as deployed (staged)</button>
+      {% endif %}
+      {% if can_recheck %}<button class="primary" name="action" value="recheck">Re-check live</button>{% endif %}
+      {% if ticket.state == "Verified live" %}<button name="action" value="close">Close ticket</button>{% endif %}
+    </form>
+  {% endif %}
+  <details><summary>Ticket history</summary><ol>
+    {% for event in ticket.events %}<li>{{ event.state }}</li>{% endfor %}
+  </ol></details>
+</section>
+{% for record in ticket.payload.records %}
+  {% set verification = record.verification %}
+  <section class="panel">
+    <h2><code>{{ record.target.rule_id }}</code></h2>
+    <p><code>{{ record.target.selector }}</code></p>
+    <p><strong>{{ verdict_names[verification.verdict] }}</strong> · Source {{ record.proposal.source }}</p>
+    {% if record.proposal.needs_review %}<p><strong>Needs review.</strong></p>{% endif %}
+    {% if record.proposal.reason %}<p>{{ record.proposal.reason }}</p>{% endif %}
+    {{ evidence(verification) }}
+  </section>
+  {% for attempt in record.constructed %}
+  <section class="panel constructed">
+    <h2>Constructed fix attempt</h2>
+    <p><strong>{{ verdict_names[attempt.verification.verdict] }}</strong> · Source {{ attempt.proposal.source }}</p>
+    {{ evidence(attempt.verification) }}
+  </section>
+  {% endfor %}
+{% endfor %}
+{% endblock %}

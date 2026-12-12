@@ -1,0 +1,54 @@
+{% macro attrs(selector) -%}
+{% for name, value in attributes.get(selector, {}).items() %} {{ name }}="{{ value }}"{% endfor %}
+{%- endmacro %}
+<!doctype html>
+<html{% if slug != "registration" %} lang="en"{% else %}{{ attrs('html') }}{% endif %}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} | PatchProof staged demo</title>
+  <style>
+    body { margin: 2rem auto; padding: 0 1rem; max-width: 42rem; font: 1rem/1.5 system-ui, sans-serif; color: #182433; background: #fff; }
+    label, input, select, button { margin: .4rem 0; } input, select, button { font: inherit; padding: .35rem; }
+    :focus-visible { outline: 3px solid #2454ae; outline-offset: 3px; }
+    nav, footer { margin: 1.5rem 0; } img { display: block; margin: 1rem 0; }
+  </style>
+</head>
+<body>
+  <header><p>PatchProof staged demo · {{ state }}</p></header>
+  <main>
+    <h1>{{ title }}</h1>
+    {% if slug == "registration" %}
+    <form aria-label="Registration">
+      <p>Enter your information to register.</p>
+      <p><input id="full-name" name="full_name" placeholder="Full name"{{ attrs('#full-name') }}></p>
+      <p><input id="contact-email" name="contact_email" type="text"{{ attrs('#contact-email') }}></p>
+      <div id="captcha-panel">
+        <img id="captcha-image" width="160" height="48" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='48'%3E%3Crect width='160' height='48' fill='%23eef2f7'/%3E%3Ctext x='24' y='32' font-size='24' fill='%23182433'%3EK7M4L%3C/text%3E%3C/svg%3E">
+      </div>
+      <button id="submit-registration" type="submit"{{ attrs('#submit-registration') }}><span aria-hidden="true">↗</span></button>
+    </form>
+    {% elif slug == "services" %}
+    <p>Choose a service to browse.</p>
+    <select id="service-type" name="service_type"{{ attrs('#service-type') }}>
+      <option>Registration</option><option>Information</option>
+    </select>
+    <p><a id="service-details" href="/demo/control"{{ attrs('#service-details') }}><span aria-hidden="true">→</span></a></p>
+    {% else %}
+    <p>This staged control page provides a labelled form and a descriptive link.</p>
+    <form aria-label="Search example">
+      <label for="search">Search query</label>
+      <input id="search" name="query">
+      <button type="submit">Search</button>
+    </form>
+    <p><a href="/demo/registration">Go to staged registration</a></p>
+    {% endif %}
+  </main>
+  <footer>
+    <form action="/demo/{{ slug }}/state" method="post" aria-label="Staged demo controls">
+      <button name="state" value="broken">Set staged demo to broken</button>
+      <button name="state" value="fixed">Set staged demo to fixed</button>
+    </form>
+  </footer>
+</body>
+</html>

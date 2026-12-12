@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="intake">
+  <section>
+    <h1>Report a web accessibility issue</h1>
+    <p class="intro">{{ pitch }}</p>
+  </section>
+  <section class="panel">
+    <form action="/scan" method="post">
+      {% if error %}<p id="form-error" class="error" role="alert">{{ error }}</p>{% endif %}
+      <label for="url">Public page URL</label>
+      <input id="url" name="url" type="url" maxlength="2048" required placeholder="https://…" value="{{ url }}"
+             {% if error %}aria-describedby="form-error"{% endif %}>
+      <label for="note">What happened? <span class="muted">(optional)</span></label>
+      <textarea id="note" name="note" rows="4" maxlength="1000" aria-describedby="note-help">{{ note }}</textarea>
+      <p class="muted field-help" id="note-help">Describe what you tried and where you got stuck.</p>
+      <button class="primary" type="submit">Scan page</button>
+      <fieldset class="samples">
+        <legend>Try a staged demo</legend>
+        <div class="actions">
+          {% for title, sample in samples %}
+          <button class="sample" type="button" data-sample="{{ sample }}" hidden>{{ title }}</button>
+          {% endfor %}
+        </div>
+        <noscript><ul>{% for title, sample in samples %}<li>{{ title }} <code>{{ sample }}</code></li>{% endfor %}</ul></noscript>
+      </fieldset>
+    </form>
+  </section>
+</div>
+{% endblock %}
