@@ -1,0 +1,16 @@
+**
+!Dockerfile
+!requirements.txt
+!app/
+!app/**
+!demo_site/
+!demo_site/**
+!templates/
+!templates/**
+!static/
+!static/**
+!vendor/
+!vendor/**
+!cache/
+!cache/accessible-university.json
+**/__pycache__/
