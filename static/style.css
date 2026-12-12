@@ -71,8 +71,13 @@ body {
 .header-content { min-height: 3.375rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .brand { color: var(--ink); font-size: 1.16rem; font-weight: 750; letter-spacing: -.025em; text-decoration: none; }
 main { padding: clamp(1.8rem, 4vw, 4rem) 0 4rem; }
-a { color: var(--link); text-underline-offset: .17em; }
-a:hover { text-decoration-thickness: 2px; }
+:where(a[href]) {
+    display: inline-block;
+    max-width: 100%;
+    color: var(--link);
+    overflow-wrap: anywhere;
+    text-decoration: none;
+}
 .back { display: inline-block; margin-bottom: .7rem; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .skip { position: fixed; z-index: 2; top: .5rem; left: .5rem; padding: .75rem; background: var(--surface); transform: translateY(-160%); }
@@ -107,7 +112,7 @@ input, textarea, button { font: inherit; color: inherit; }
 input, textarea { width: 100%; padding: .65rem .75rem; border: 1px solid var(--control-line); border-radius: .4rem; background: var(--surface); }
 input { margin-bottom: 1rem; }
 textarea { display: block; resize: vertical; }
-button {
+button, :where(a[href]) {
     border: 1px solid var(--control-line);
     border-radius: .42rem;
     background: var(--surface);
@@ -116,7 +121,7 @@ button {
     font-weight: 650;
     cursor: pointer;
 }
-button:hover { background: var(--hover); }
+button:hover, :where(a[href]):hover { background: var(--hover); }
 .primary {
     background: var(--accent-fill);
     color: var(--on-accent);
