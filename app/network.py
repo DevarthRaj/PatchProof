@@ -6,7 +6,7 @@ import time
 from urllib.parse import urljoin, urlsplit
 
 from app.config import USER_AGENT
-from demo_site.routes import demo_slug
+from demo_site.routes import demo_slug, origin
 
 MAX_BODY = 3_000_000
 REDIRECTS = {301, 302, 303, 307, 308}
@@ -62,9 +62,11 @@ def _pace(hostname, deadline):
         time.sleep(max(0, reserved - now))
 
 
-def fetch(url, deadline):
+def fetch(url, deadline, *, allowed_origin=None):
     for _ in range(6):
         parts = validate_url(url)
+        if allowed_origin is not None and origin(parts.geturl()) != allowed_origin:
+            raise ScanError("The contact page redirects to a different site.")
         scheme, host = parts.scheme, parts.hostname
         port = parts.port or (443 if scheme == "https" else 80)
         address = _address(parts, port)

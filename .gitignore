@@ -4,6 +4,9 @@ __pycache__/
 .pytest_cache/
 cache/*
 !cache/.gitkeep
+!cache/accessible-university.json
 data/*
 !data/.gitkeep
 reports/
+
+labels_to_review.csv

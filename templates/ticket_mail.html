@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Email support | PatchProof{% endblock %}
+{% block content %}
+<a class="back" href="/website/{{ site.id }}">Back to website report</a>
+<h1>Email support</h1>
+{% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
+{% if sent %}
+  <p role="status">Gmail accepted your email to {{ sent }}.</p>
+{% else %}
+  {% if not sender %}
+  <section class="panel">
+    <h2>Support email</h2>
+    {% if contacts %}
+    <ul>{% for address, source in contacts %}<li>{{ address }} <a href="{{ source }}">Contact source for {{ address }}</a></li>{% endfor %}</ul>
+    {% elif looked %}<p role="status">Support email not available.</p>{% endif %}
+  </section>
+  {% endif %}
+  {% if compose_url or sender %}
+  <section class="panel">
+    <h2>Review the message</h2>
+    {% if local_report_link %}<p>The report link is local to this computer. The draft also includes the highest-priority findings.</p>{% endif %}
+    {% if compose_url %}<p>To {{ recipient }}</p>{% endif %}
+    {% if sender %}<p>From {{ sender }}</p>{% endif %}
+    <p><strong>{{ subject }}</strong></p>
+    <pre id="email-copy" tabindex="0" aria-label="Email message">{{ body }}</pre>
+    {% if sender %}
+    <p>To {{ recipient }}</p>
+    <form method="post" action="/website/{{ site.id }}/email/send">
+      <input type="hidden" name="review" value="{{ review }}">
+      <button class="primary" type="submit">Send email</button>
+    </form>
+    {% elif compose_url %}
+    <p><a class="button primary" href="{{ compose_url }}" target="_blank" rel="noopener noreferrer">Send with Gmail (opens in a new tab)</a></p>
+    <p>Review the draft in Gmail and click Send.</p>
+    {% if gmail_configured and not local_report_link %}
+    <details>
+      <summary>Send from PatchProof with a connected Google account</summary>
+    <form method="post" action="/website/{{ site.id }}/email/connect">
+      <label for="recipient">Support email</label>
+      <input id="recipient" type="email" name="recipient" value="{{ contacts[0][0] if contacts else '' }}" maxlength="254" required>
+      <label for="account">Your Google account email (optional)</label>
+      <input id="account" type="email" name="account" autocomplete="email" maxlength="254">
+      <button type="submit">Connect Google account</button>
+    </form>
+    </details>
+    {% endif %}
+    {% endif %}
+  </section>
+  {% endif %}
+{% endif %}
+{% endblock %}

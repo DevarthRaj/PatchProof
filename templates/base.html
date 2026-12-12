@@ -11,6 +11,7 @@
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header"><div class="wrap header-content">
     <a class="brand" href="/">Patch<span>Proof</span></a>
+    {% if dashboard_allowed(request) %}<a href="/dashboard">Dashboard</a>{% endif %}
     {% if replay %}<span class="pill">Replay mode</span>{% endif %}
   </div></header>
   <main class="wrap" id="main" tabindex="-1">

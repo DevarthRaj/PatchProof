@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% macro evidence(verification) %}
+{% macro evidence(verification, key) %}
+  {% if verification.scope %}<p>{{ verification.scope }}</p>{% endif %}
   {% if verification.reason %}<p>{{ verification.reason }}</p>{% endif %}
   <dl class="engine-results">
     <div><dt>Axe</dt><dd>{{ verification.axe }}</dd></div>
@@ -14,24 +15,32 @@
   {% if verification.diff %}
   <h3>Rendered DOM diff</h3>
   <p class="muted">Selector + snippet against the rendered page</p>
-  <pre tabindex="0" aria-label="Rendered DOM diff"><code>{{ verification.diff }}</code></pre>
+  <pre id="diff-{{ key }}" tabindex="0" aria-label="Rendered DOM diff"><code>{{ verification.diff }}</code></pre>
+  <div class="actions copy-row"><button type="button" data-copy="diff-{{ key }}">Copy diff</button><p class="copy-status" role="status" aria-live="polite"></p></div>
   {% endif %}
   {% if verification.before_tree or verification.after_tree %}
   <h3>Accessibility tree</h3>
-  <div class="tree-grid">
+  <div class="tree-grid tree-motion">
     <div><h4>Before</h4><pre tabindex="0" aria-label="Accessibility tree before">{{ verification.before_tree or "No accessible node" }}</pre></div>
     <div><h4>After</h4><pre tabindex="0" aria-label="Accessibility tree after">{{ verification.after_tree or "No accessible node" }}</pre></div>
   </div>
+  {% endif %}
+  {% if verification.screenshot %}
+  <h3>Affected element</h3>
+  <img class="element-shot" src="/ticket/{{ ticket.id }}/image/{{ verification.screenshot }}" alt="Affected element outlined in red">
   {% endif %}
 {% endmacro %}
 {% block title %}Fix ticket | PatchProof{% endblock %}
 {% block content %}
 <a class="back" href="/">New report</a>
-<h1>Fix ticket</h1>
+<h1>{{ ticket_name }} ({{ targets }} {{ "field" if ticket_name == "Form labels" else "target" }}{{ "s" if targets != 1 else "" }})</h1>
+<p>{{ fix_count }} {{ "fix" if fix_count == 1 else "fixes" }}, {{ lines_changed }} lines changed</p>
 <p class="url">{{ ticket.url }}</p>
+<p>Priority <strong>{{ priority|capitalize }}</strong></p>
+{% if website_id %}<p><a href="/website/{{ website_id }}">View all tickets for this website</a></p>{% endif %}
 <section class="panel ticket-status">
   <h2>Ticket status</h2>
-  <p class="pill">{{ ticket.state }}</p>
+  <p class="pill{% if ticket.state == "Verified live" %} live-badge{% endif %}">{{ ticket.state }}</p>
   {% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
   {% if ticket.live_message %}<p>{{ ticket.live_message }}</p>{% endif %}
   {% if ticket.checking %}
@@ -50,24 +59,41 @@
     </form>
   {% endif %}
   <details><summary>Ticket history</summary><ol>
-    {% for event in ticket.events %}<li>{{ event.state }}</li>{% endfor %}
+    {% for event in ticket.events %}<li>{{ event.state }} <small>{{ event.created_at }} UTC</small></li>{% endfor %}
   </ol></details>
+  <p><a href="/ticket/{{ ticket.id }}">Ticket link</a></p>
+</section>
+<section class="panel">
+  <h2>Email draft</h2>
+  {% if email_lookup %}<p><a href="/website/{{ website_id }}/email">Find support email and draft an email</a></p>{% endif %}
+  <button type="button" id="show-draft" aria-expanded="false" aria-controls="email-draft">Create email draft</button>
+  <div id="email-draft" hidden>
+    <pre id="email-copy">Subject: {{ email_subject }}
+
+{{ email_body }}</pre>
+    <div class="actions copy-row">
+      <button type="button" data-copy="email-copy">Copy email draft</button>
+      <a href="{{ mailto }}">Open draft in email app</a>
+      <p class="copy-status" role="status" aria-live="polite"></p>
+    </div>
+  </div>
 </section>
 {% for record in ticket.payload.records %}
   {% set verification = record.verification %}
+  {% set record_number = loop.index %}
   <section class="panel">
     <h2><code>{{ record.target.rule_id }}</code></h2>
     <p><code>{{ record.target.selector }}</code></p>
     <p><strong>{{ verdict_names[verification.verdict] }}</strong> · Source {{ record.proposal.source }}</p>
     {% if record.proposal.needs_review %}<p><strong>Needs review.</strong></p>{% endif %}
     {% if record.proposal.reason %}<p>{{ record.proposal.reason }}</p>{% endif %}
-    {{ evidence(verification) }}
+    {{ evidence(verification, "main-" ~ record_number) }}
   </section>
   {% for attempt in record.constructed %}
   <section class="panel constructed">
     <h2>Constructed fix attempt</h2>
     <p><strong>{{ verdict_names[attempt.verification.verdict] }}</strong> · Source {{ attempt.proposal.source }}</p>
-    {{ evidence(attempt.verification) }}
+    {{ evidence(attempt.verification, "rejected-" ~ record_number ~ "-" ~ loop.index) }}
   </section>
   {% endfor %}
 {% endfor %}

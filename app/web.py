@@ -1,13 +1,35 @@
+import os
+import re
+from collections import Counter
+from urllib.parse import urlencode, urlsplit
+
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from app.config import DEMO_BASE_URL, PITCH, REPLAY, ROOT
+from app import gmail
+from app.contact import find_contacts, valid_email
+from app.config import DATA_DIR, DEMO_BASE_URL, PITCH, REPLAY, ROOT, UW_DEMO
 from app.network import ScanError, validate_url
-from app.tickets import TicketActionError, advance, claim_recheck, create_scan, get_scan, get_ticket, verified_records
+from app.sites import get_website, impact_rank, remove_from_dashboard, report_origin, site_for_url, websites
+from app.tickets import TicketActionError, advance, claim_recheck, create_scan, get_scan, get_ticket, record_event, verified_records
 from app.workflow import run_recheck, run_scan
-from demo_site.routes import PAGES, demo_slug
+from demo_site.routes import PAGES, demo_slug, origin
 
+EXPERIENCE = {
+    "label": ("A screen reader may say only ?edit text?. The person cannot tell what to type.", "3.3.2 Labels or Instructions"),
+    "button-name": ("A person hears a button announced without knowing what it does.", "4.1.2 Name, Role, Value"),
+    "link-name": ("A person navigating by links cannot tell where this link goes.", "2.4.4 Link Purpose"),
+    "select-name": ("A person can hear the choices without knowing what they are choosing.", "4.1.2 Name, Role, Value"),
+    "html-has-lang": ("A screen reader may pronounce the page in the wrong language.", "3.1.1 Language of Page"),
+    "image-alt": ("A person who cannot see the image may miss the information it carries.", "1.1.1 Non-text Content"),
+    "color-contrast": ("People with low vision may struggle to read text against its background.", "1.4.3 Contrast"),
+    "link-in-text-block": ("A person who cannot distinguish the link colour may miss the link in the paragraph.", "1.4.1 Use of Color"),
+    "region": ("A person navigating by page regions may miss content outside those regions.", ""),
+    "page-has-heading-one": ("A person navigating by headings may have trouble locating the page?s main topic.", ""),
+    "landmark-one-main": ("A person navigating by landmarks may have trouble jumping to the main content.", ""),
+    "captcha": ("A person who cannot read the challenge may be unable to submit the form.", "1.1.1 Non-text Content"),
+}
 router = APIRouter()
 templates = Jinja2Templates(directory=ROOT / "templates")
 templates.env.globals.update(
@@ -22,7 +44,7 @@ templates.env.globals.update(
 
 
 def _home(request, *, url="", note="", error=None):
-    samples = [(title, f"{DEMO_BASE_URL.rstrip('/')}/demo/{slug}") for slug, title in PAGES.items()]
+    samples = [("Accessible University (fictional)", UW_DEMO)] + [(title, f"{DEMO_BASE_URL.rstrip('/')}/demo/{slug}") for slug, title in PAGES.items()]
     return templates.TemplateResponse(request, "home.html", {"url": url, "note": note, "error": error,
                                                                "samples": samples}, status_code=422 if error else 200)
 
@@ -53,15 +75,47 @@ def _scan(identifier):
     return scan
 
 
+def _completed_report_path(scan):
+    if scan["state"] != "Complete" or not scan["summary"]:
+        return None
+    summary = scan["summary"]
+    website_id = summary.get("website_id") or site_for_url(summary["final_url"])
+    return f"/website/{website_id}?scan={scan['id']}" if website_id else None
+
+
 @router.get("/scan/{identifier}")
-def show_scan(request: Request, identifier: str):
-    return templates.TemplateResponse(request, "scan.html", {"scan": _scan(identifier)})
+def show_scan(request: Request, identifier: str, details: bool = False):
+    report = _scan(identifier)
+    destination = _completed_report_path(report)
+    if destination and not details:
+        return RedirectResponse(destination, status_code=303)
+    groups = {key: [] for key in ("checked", "rejected", "person", "skipped")}
+    for item in (report["summary"] or {}).get("items", []):
+        key = item.get("result_state")
+        if key is None:
+            key = "skipped" if item["not_attempted"] else "person"
+            if item.get("ticket_id") and item["bucket"] == 1:
+                ticket = get_ticket(item["ticket_id"])
+                if ticket:
+                    record = next((r for r in ticket["payload"]["records"] if r["target"]["target"] == item["target"]), None)
+                    if record:
+                        key = "checked" if record["verification"]["verdict"].startswith("verified_") else "rejected"
+        groups[key].append(item)
+    for items in groups.values():
+        items.sort(key=lambda item: impact_rank(item.get("impact")))
+    summary = report["summary"]
+    return templates.TemplateResponse(request, "scan.html", {
+        "scan": report, "groups": groups, "experience": EXPERIENCE,
+        "website_id": site_for_url(summary["final_url"]) if summary else None,
+        "skipped_rules": sorted(Counter(item["rule_id"] for item in groups["skipped"]).items()),
+    })
 
 
 @router.get("/scan/{identifier}/status")
 def scan_status(identifier: str):
     scan = _scan(identifier)
-    return {"message": scan["state"], "done": scan["state"] in {"Complete", "Failed"}}
+    return {"message": scan["state"], "done": scan["state"] in {"Complete", "Failed"},
+            "next_url": _completed_report_path(scan)}
 
 
 def _ticket(identifier):
@@ -72,16 +126,48 @@ def _ticket(identifier):
 
 
 def _ticket_view(request, ticket, error=None):
+    records = verified_records(ticket)
+    rule = ticket["payload"]["records"][0]["target"]["rule_id"]
+    lines_changed = sum(
+        line.startswith(("+", "-")) and not line.startswith(("+++", "---"))
+        for record in records for line in record["verification"]["diff"].splitlines()
+    )
+    site_id = ticket.get("website_id")
+    site = get_website(site_id) if site_id else None
+    subject, body = _website_message(request, site) if site else (
+        "Accessibility finding for review", "Hello, could you review this accessibility finding?"
+    )
+    impacts = [record["target"].get("impact") or "unknown" for record in ticket["payload"]["records"]]
     return templates.TemplateResponse(request, "ticket.html", {
-        "ticket": ticket, "error": error,
-        "can_recheck": not REPLAY and bool(verified_records(ticket)),
+        "ticket": ticket, "error": error, "fix_count": len(records), "lines_changed": lines_changed,
+        "ticket_name": "Form labels" if rule == "label" else rule.replace("-", " ").capitalize(),
+        "targets": len(ticket["payload"]["records"]),
+        "email_subject": subject, "email_body": body, "email_lookup": bool(site and _can_contact(site)),
+        "website_id": site_id, "priority": min(impacts, key=impact_rank),
+        "mailto": "mailto:?" + urlencode({"subject": subject, "body": body}),
+        "can_recheck": (not REPLAY or bool(demo_slug(ticket["url"]))) and bool(verified_records(ticket)),
         "staged": bool(demo_slug(ticket["url"])),
     }, status_code=409 if error else 200)
 
 
 @router.get("/ticket/{identifier}")
 def show_ticket(request: Request, identifier: str):
+    _ticket(identifier)
+    record_event(identifier, "Opened")
     return _ticket_view(request, _ticket(identifier))
+
+
+@router.get("/ticket/{identifier}/image/{name}")
+def ticket_image(identifier: str, name: str):
+    ticket = _ticket(identifier)
+    if not re.fullmatch(r"[0-9a-f]{32}\.png", name):
+        raise HTTPException(404)
+    checks = [result["verification"] for record in ticket["payload"]["records"]
+              for result in [record, *record["constructed"]]]
+    path = DATA_DIR / "screenshots" / name
+    if not any(check.get("screenshot") == name for check in checks) or not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path, media_type="image/png")
 
 
 @router.get("/ticket/{identifier}/status")
@@ -103,3 +189,210 @@ def update_ticket(request: Request, identifier: str, action: str = Form()):
     except TicketActionError as exc:
         return _ticket_view(request, ticket, str(exc))
     return RedirectResponse(f"/ticket/{identifier}", status_code=303)
+
+
+def _website(identifier):
+    site = get_website(identifier)
+    if site is None:
+        raise HTTPException(404, "Website report not found.")
+    return site
+
+
+def _dashboard_allowed(request):
+    local = {"localhost", "127.0.0.1", "::1"}
+    return bool(request.client and request.url.hostname in local and request.client.host in local)
+
+
+templates.env.globals["dashboard_allowed"] = _dashboard_allowed
+
+
+@router.get("/dashboard")
+def dashboard(request: Request):
+    if not _dashboard_allowed(request):
+        raise HTTPException(404)
+    return templates.TemplateResponse(request, "dashboard.html", {"websites": websites()})
+
+
+@router.post("/dashboard")
+def update_dashboard(request: Request, action: str = Form(), website_id: str = Form(default="")):
+    if not _dashboard_allowed(request):
+        raise HTTPException(404)
+    source = request.headers.get("origin")
+    if request.headers.get("sec-fetch-site") == "cross-site" or (
+        source and source.rstrip("/") != str(request.base_url).rstrip("/")
+    ):
+        raise HTTPException(403)
+    if action == "clear":
+        remove_from_dashboard()
+    elif action == "remove":
+        _website(website_id)
+        remove_from_dashboard(website_id)
+    else:
+        raise HTTPException(422, "Choose remove or clear.")
+    return RedirectResponse("/dashboard", status_code=303)
+
+
+@router.get("/website/{identifier}")
+def website_report(request: Request, identifier: str, scan: str = ""):
+    site = _website(identifier)
+    report = get_scan(scan) if scan else None
+    own_scan = report and _completed_report_path(report) == f"/website/{identifier}?scan={scan}"
+    return templates.TemplateResponse(request, "website_report.html", {
+        "site": site, "email_lookup": bool(site["tickets"]) and _can_contact(site),
+        "report_link": _report_link(request, site), "scan_id": scan if own_scan else None,
+    })
+
+
+def _can_contact(site):
+    return (not REPLAY and not demo_slug(site["origin"] + "/demo/registration")
+            and site["origin"] != report_origin(UW_DEMO))
+
+
+def _mail_website(identifier):
+    site = _website(identifier)
+    if not _can_contact(site) or not site["tickets"]:
+        raise HTTPException(403, "Support lookup and Gmail sending are available for public sites in live mode.")
+    return site
+
+
+def _public_report_base():
+    share = os.getenv("PATCHPROOF_PUBLIC_URL", "").rstrip("/")
+    try:
+        parts = validate_url(share)
+    except ScanError:
+        return None
+    if (parts.scheme == "https" and not parts.query and not urlsplit(share).fragment
+            and parts.hostname not in {"localhost", "127.0.0.1", "::1"}):
+        return share
+    return None
+
+
+def _report_link(request, site):
+    base = _public_report_base()
+    if base:
+        return f"{base}/website/{site['id']}"
+    return str(request.url_for("website_report", identifier=site["id"]))
+
+
+def _website_message(request, site):
+    host = urlsplit(site["origin"]).netloc
+    count = len(site["tickets"])
+    count_phrase = f"{count} ticket" + ("s" if count != 1 else "")
+    body = (
+        f"Hello,\n\nCould your team review the accessibility findings for {host}? "
+        f"The report includes {count_phrase}, ordered by priority, with the evidence and suggested fixes.\n\n"
+        f"Website report: {_report_link(request, site)}\n\nThank you."
+    )
+    return "Accessibility findings for review", body
+
+
+def _mail_page(request, site, *, error=None, contacts=(), flow=None, review="", sent=None, looked=False):
+    subject, body = (flow.subject, flow.body) if flow else _website_message(request, site)
+    recipient = flow.recipient if flow else contacts[0][0] if contacts else None
+    compose_url = None
+    if recipient and not flow:
+        if not _public_report_base():
+            findings = []
+            for ticket in site["tickets"][:5]:
+                findings.append(f"- {ticket['impact'].capitalize()}: {ticket['rule']} on {ticket['path'][:140]}")
+            body = body.replace("\n\nThank you.", "\n\nHighest priority findings:\n" + "\n".join(findings) + "\n\nThank you.")
+        compose_url = "https://mail.google.com/mail/?" + urlencode({
+            "view": "cm", "fs": "1", "to": recipient, "su": subject, "body": body,
+        })
+    config = gmail.settings()
+    connected_origin = bool(config and origin(config[2]) == origin(str(request.url)))
+    return templates.TemplateResponse(request, "ticket_mail.html", {
+        "site": site, "subject": subject, "body": body,
+        "local_report_link": not _public_report_base(),
+        "sender": flow.sender if flow else None, "recipient": recipient, "compose_url": compose_url,
+        "contacts": contacts, "review": review, "error": error, "sent": sent,
+        "gmail_configured": connected_origin, "looked": looked,
+    }, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
+@router.get("/ticket/{identifier}/email")
+def legacy_ticket_email(identifier: str):
+    site_id = _ticket(identifier).get("website_id")
+    _mail_website(site_id)
+    return RedirectResponse(f"/website/{site_id}/email", status_code=303)
+
+
+@router.get("/website/{identifier}/email")
+def email_review(request: Request, identifier: str):
+    return lookup_email(request, identifier)
+
+
+@router.post("/website/{identifier}/email/lookup")
+def lookup_email(request: Request, identifier: str):
+    site = _mail_website(identifier)
+    try:
+        return _mail_page(request, site, contacts=find_contacts(site["tickets"][0]), looked=True)
+    except ScanError as exc:
+        return _mail_page(request, site, error=str(exc), looked=True)
+
+
+@router.post("/website/{identifier}/email/connect")
+def connect_gmail(request: Request, identifier: str, recipient: str = Form(), account: str = Form(default="")):
+    site = _mail_website(identifier)
+    config = gmail.settings()
+    if not config or origin(config[2]) != origin(str(request.url)):
+        return _mail_page(request, site, error="Open PatchProof at its configured Gmail redirect address.")
+    if not _public_report_base():
+        return _mail_page(request, site, error="Set PATCHPROOF_PUBLIC_URL to a public HTTPS address before sending.")
+    recipient, account = recipient.strip(), account.strip()
+    if not valid_email(recipient) or (account and not valid_email(account)):
+        return _mail_page(request, site, error="Enter valid email addresses before connecting Gmail.")
+    try:
+        subject, body = _website_message(request, site)
+        target, browser = gmail.authorize(config, identifier, recipient, subject, body, account)
+    except gmail.GmailError as exc:
+        return _mail_page(request, site, error=str(exc))
+    response = RedirectResponse(target, status_code=303, headers={"Referrer-Policy": "no-referrer"})
+    response.set_cookie(gmail.COOKIE, browser, max_age=gmail.TTL, httponly=True,
+                        secure=config[2].startswith("https://"), samesite="lax")
+    return response
+
+
+@router.get("/gmail/callback")
+def gmail_callback(request: Request, state: str = "", code: str = ""):
+    config = gmail.settings()
+    if REPLAY or not config or origin(config[2]) != origin(str(request.url)):
+        raise HTTPException(403, "Gmail is unavailable at this address.")
+    try:
+        flow = gmail.take(state, request.cookies.get(gmail.COOKIE), "authorization")
+    except gmail.GmailError as exc:
+        raise HTTPException(400, str(exc), headers={"Referrer-Policy": "no-referrer"}) from exc
+    site = _mail_website(flow.website_id)
+    if not code:
+        return _mail_page(request, site, error="Google sign-in was cancelled.")
+    try:
+        review = gmail.exchange(config, flow, code)
+    except gmail.GmailError as exc:
+        return _mail_page(request, site, error=str(exc))
+    return RedirectResponse(f"/website/{site['id']}/email/confirm?review={review}", status_code=303,
+                            headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
+
+
+@router.get("/website/{identifier}/email/confirm")
+def confirm_email(request: Request, identifier: str, review: str):
+    site = _mail_website(identifier)
+    try:
+        flow = gmail.take(review, request.cookies.get(gmail.COOKIE), "send", identifier, consume=False)
+    except gmail.GmailError as exc:
+        return _mail_page(request, site, error=str(exc))
+    return _mail_page(request, site, flow=flow, review=review)
+
+
+@router.post("/website/{identifier}/email/send")
+def send_email(request: Request, identifier: str, review: str = Form()):
+    site = _mail_website(identifier)
+    try:
+        flow = gmail.take(review, request.cookies.get(gmail.COOKIE), "send", identifier)
+        gmail.send(flow)
+    except gmail.GmailError as exc:
+        return _mail_page(request, site, error=str(exc))
+    for ticket in site["tickets"]:
+        record_event(ticket["id"], "Website report emailed via Gmail")
+    response = _mail_page(request, site, sent=flow.recipient)
+    response.delete_cookie(gmail.COOKIE)
+    return response

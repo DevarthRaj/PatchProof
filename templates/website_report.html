@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Website report | PatchProof{% endblock %}
+{% block content %}
+<h1>Website report</h1>
+<p class="url">{{ site.origin }}</p>
+{% if scan_id %}
+<p id="stopwatch" data-tickets-ready hidden></p>
+<p><a href="/scan/{{ scan_id }}?details=1">View scan findings</a></p>
+{% endif %}
+{% if email_lookup %}
+<form class="actions" method="post" action="/website/{{ site.id }}/email/lookup">
+  <button class="primary" type="submit">Find support email and draft an email</button>
+</form>
+{% endif %}
+<div class="actions">
+  <button type="button" data-copy="website-report-link">Copy website report link</button>
+  <p class="copy-status" role="status" aria-live="polite"></p>
+</div>
+<p><a id="website-report-link" href="{{ report_link }}">{{ report_link }}</a></p>
+<section class="panel">
+  <h2>Tickets by priority</h2>
+  <p>Priority reflects the highest impact reported by axe for each ticket.</p>
+  {% if not site.tickets %}<p>No tickets have been created for this website.</p>{% endif %}
+  <ol class="finding-list">
+    {% for ticket in site.tickets %}
+    <li>
+      <div class="finding-title">
+        <strong class="pill">{{ ticket.impact|capitalize }}</strong>
+        <a href="/ticket/{{ ticket.id }}">{{ ticket.rule }} on {{ ticket.path }}</a>
+      </div>
+      <p>{{ ticket.count }} {{ "finding" if ticket.count == 1 else "findings" }} &middot; {{ ticket.state }}</p>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endblock %}

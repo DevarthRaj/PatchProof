@@ -1,15 +1,18 @@
 import logging
 import re
+from collections import defaultdict
+
+from playwright.sync_api import Error
 
 from app.config import REPLAY
 from app.llm import configured_llm
 from app.network import ScanError
 from app.fix_log import append_attempt
 from app.fixer import propose
-from app.scanner import chromium, sandbox_copy, scan
+from app.scanner import chromium, sandbox_copy, scan, scan_hosted_demo
 from app.tickets import finish_recheck, get_scan, get_ticket, save_scan, scan_state, verified_records
 from app.triage import classify
-from app.verifier import HTMLCS_CODES, matching_codes, same_target, target_context, verify
+from app.verifier import HTMLCS_CODES, matching_codes, same_target, target_context, verify, verify_batch
 from demo_site.routes import demo_slug
 
 logger = logging.getLogger(__name__)
@@ -48,23 +51,44 @@ def run_scan(identifier):
     try:
         with chromium() as browser:
             result = scan(report["url"], browser=browser)
-            scan_state(identifier, "Scanned")
+            scan_state(identifier, "Sorting")
             items = [classify(item) for item in result["violations"]]
             summary = {"items": items, "llm": llm.status, "engine_mode": result["engine_mode"],
                        "final_url": result["final_url"], "lang": result["page_lang"], "replay": REPLAY,
                        "htmlcs_extra": extra_htmlcs(result, items)}
+            scan_state(identifier, "Drafting")
             with sandbox_copy(browser, result) as page:
                 summary["note_matches"] = match_note(page, report["note"])
                 for item in items:
                     if item["bucket"] != 3:
                         item["proposal"] = propose(item, llm=llm, **target_context(page, item))
-            scan_state(identifier, "Fix drafted")
+            scan_state(identifier, "Verifying")
+            verification_by_index = {}
+            batches = defaultdict(list)
+            for index, item in enumerate(items):
+                if item.get("proposal", {}).get("operations"):
+                    batches[item["rule_id"]].append((index, item, item["proposal"]))
+            for batch in batches.values():
+                results = []
+                if len(batch) > 1:
+                    try:
+                        results = verify_batch(browser, result, [(item, proposal) for _, item, proposal in batch])
+                    except (Error, ValueError):
+                        pass
+                if not results or any(check["verdict"] == "rejected" for check in results):
+                    results = [verify(browser, result, item, proposal) for _, item, proposal in batch]
+                    for check in results:
+                        check["scope"] = "Checked individually after the group check failed" if len(batch) > 1 else "Checked individually"
+                else:
+                    for check in results:
+                        check["scope"] = "Checked together"
+                verification_by_index.update((entry[0], check) for entry, check in zip(batch, results, strict=True))
             attempts = {}
             for index, item in enumerate(items):
                 proposal = item.get("proposal")
                 if not proposal or not proposal["operations"]:
                     continue
-                verification = verify(browser, result, item, proposal)
+                verification = verification_by_index[index]
                 append_attempt(item, proposal, verification)
                 record = {"target": item, "proposal": proposal, "verification": verification, "constructed": []}
                 if (demo_slug(result["final_url"]) == "registration"
@@ -74,6 +98,14 @@ def run_scan(identifier):
                     append_attempt(item, naive, rejection)
                     record["constructed"].append({"proposal": naive, "verification": rejection})
                 attempts[index] = record
+            for index, item in enumerate(items):
+                if item["not_attempted"]:
+                    item["result_state"] = "skipped"
+                elif item["bucket"] != 1 or index not in attempts:
+                    item["result_state"] = "person"
+                else:
+                    verdict = attempts[index]["verification"]["verdict"]
+                    item["result_state"] = "checked" if verdict.startswith("verified_") else "rejected"
             summary["llm"] = llm.status
             save_scan(report, summary, attempts)
     except ScanError as exc:
@@ -85,7 +117,8 @@ def run_scan(identifier):
 
 def _live_check(ticket):
     with chromium() as browser:
-        result = scan(ticket["url"], browser=browser, replay=False)
+        result = (scan_hosted_demo(browser, ticket["url"], current=True) if REPLAY
+                  else scan(ticket["url"], browser=browser, replay=False))
         if result["final_url"] != ticket["final_url"]:
             return None, "The URL now resolves to a different page. Submit a fresh report before confirming the fix."
         with sandbox_copy(browser, result) as page:

@@ -7,10 +7,25 @@
 {% if scan.state == "Failed" %}
   <p class="error" role="alert">{{ scan.error }}</p>
 {% elif not scan.summary %}
-  <div class="panel"><p role="status" aria-live="polite" data-poll="/scan/{{ scan.id }}/status">{{ scan.state }}</p></div>
+  <div class="panel">
+    <ol id="scan-steps">{% for step in ["Scanning", "Sorting", "Drafting", "Verifying"] %}
+      <li data-step="{{ step }}"{% if scan.state == step %} aria-current="step"{% endif %}>{{ step }}</li>
+    {% endfor %}</ol>
+    <p role="status" aria-live="polite" data-poll="/scan/{{ scan.id }}/status">{{ scan.state }}</p>
+    <p id="stopwatch" hidden></p>
+  </div>
   <noscript><p>Refresh this page to check the scan status.</p></noscript>
 {% else %}
   {% set summary = scan.summary %}
+  {% if website_id %}<p><a href="/website/{{ website_id }}">View website report and prioritized tickets</a></p>{% endif %}
+  {% if summary["items"]|selectattr("ticket_id","defined")|list %}<p id="stopwatch" data-tickets-ready hidden></p>{% endif %}
+  {% set checked, rejected, person, skipped = groups.checked|length, groups.rejected|length, groups.person|length, groups.skipped|length %}
+  <p>{{ checked + rejected + person + skipped }} problems were found on this page. {{ checked }} have checked fixes, {{ rejected }} were rejected, and {{ person + skipped }} need a person.</p>
+  <div class="number-grid">
+    <div class="panel"><span aria-hidden="true">?</span> <strong>{{ checked }}</strong> Fixed and checked</div>
+    <div class="panel"><span aria-hidden="true">?</span> <strong>{{ rejected }}</strong> Rejected</div>
+    <div class="panel"><span aria-hidden="true">!</span> <strong>{{ person + skipped }}</strong> Needs a person</div>
+  </div>
   <div class="actions metadata"><span class="pill">{{ summary.engine_mode }}</span><span>{{ summary.llm }}</span>
     {% if summary.lang %}<span>Page language <code>{{ summary.lang }}</code></span>{% endif %}
   </div>
@@ -26,26 +41,31 @@
     {% endif %}
   </section>
   {% endif %}
-  {% if not summary["items"] %}<p>Axe reported no findings on this rendered page.</p>{% endif %}
-  {% for title, bucket, unsupported in [("Automatic fixes", 1, false), ("Fix with human review", 2, false), ("Human decision", 3, false), ("Not attempted", 3, true)] %}
-    {% set group = summary["items"]|selectattr("bucket", "equalto", bucket)|selectattr("not_attempted", "equalto", unsupported)|list %}
+  {% for key, title, icon in [("checked", "Fixed and checked", "?"), ("rejected", "Rejected", "?"), ("person", "Needs a person", "!")] %}
+    {% if groups[key] %}
     <section class="panel findings">
-      <h2>{{ title }}</h2>
-      {% if group %}
+      <h2><span aria-hidden="true">{{ icon }}</span> {{ title }}</h2>
       <ul class="finding-list">
-        {% for item in group %}
+        {% for item in groups[key] %}
+          {% set explanation = experience.get("captcha" if item.captcha or "CAPTCHA" in (item.reason or "") else item.rule_id) %}
           <li>
-            <div class="finding-title"><strong><code>{{ item.rule_id }}</code></strong> <span class="pill">{{ item.impact or "Impact unavailable" }}</span></div>
-            {% if item.selector %}<p><code>{{ item.selector }}</code></p>{% endif %}
+            <p><strong>{{ explanation[0] if explanation else item.rule_id }}</strong></p>
+            <small class="muted">{{ item.rule_id }}{% if explanation and explanation[1] %} ? WCAG {{ explanation[1] }}{% endif %}</small>
             {% if item.reason %}<p>{{ item.reason }}</p>
             {% elif item.proposal and item.proposal.reason %}<p>{{ item.proposal.reason }}</p>{% endif %}
-            {% if item.ticket_id %}<a href="/ticket/{{ item.ticket_id }}">Open {{ item.rule_id }} ticket</a>{% endif %}
+            {% if item.ticket_id %}<p><a href="/ticket/{{ item.ticket_id }}">Open {{ item.rule_id }} ticket</a></p>{% endif %}
           </li>
         {% endfor %}
       </ul>
-      {% else %}<p class="muted">No findings in this group.</p>{% endif %}
     </section>
+    {% endif %}
   {% endfor %}
+  {% if skipped %}
+    <details class="panel"><summary><span aria-hidden="true">?</span> Show {{ skipped }} more findings we did not attempt</summary>
+      <p>Not attempted</p>
+      <ul>{% for rule, count in skipped_rules %}<li><code>{{ rule }}</code> ? {{ count }} element{{ "s" if count != 1 else "" }}</li>{% endfor %}</ul>
+    </details>
+  {% endif %}
   {% if summary.htmlcs_extra %}
   <section class="panel">
     <h2>Additional HTML_CodeSniffer findings</h2>

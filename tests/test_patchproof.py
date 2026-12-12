@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from app import db, scanner
+from app import db, scanner, verifier
 from app.config import ROOT
 from app.fixer import propose
 from app.triage import classify
@@ -30,6 +30,7 @@ def test_captcha_produces_zero_operations():
 def label_verifications(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATA_DIR", tmp_path / "data")
     monkeypatch.setattr(scanner, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(verifier, "DATA_DIR", tmp_path / "data")
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
@@ -70,5 +71,6 @@ def test_rule_based_label_is_verified(label_verifications):
 def test_banned_wording():
     banned = re.compile(r"\b(?:proven|fully\s+accessible|nothing\s+exists|screen\s+reader\s+test)\b", re.I)
     files = [ROOT / "README.md", *ROOT.joinpath("templates").rglob("*.html"),
-             *ROOT.joinpath("demo_site").rglob("*.html")]
+             *ROOT.joinpath("demo_site").rglob("*.html"),
+             *ROOT.joinpath("app").glob("*.py"), *ROOT.joinpath("static").glob("*.js")]
     assert not [str(path.relative_to(ROOT)) for path in files if banned.search(path.read_text(encoding="utf-8"))]

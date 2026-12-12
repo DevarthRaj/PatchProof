@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Website dashboard | PatchProof{% endblock %}
+{% block content %}
+<h1>Website dashboard</h1>
+{% if websites %}
+<p>Remove websites from this list to clear your workspace. Shared reports remain available, and a new scan that creates a ticket adds the website back.</p>
+<ul class="dashboard-list">
+  {% for site in websites %}
+  <li class="panel">
+    <h2><a href="/website/{{ site.id }}">{{ site.origin }}</a></h2>
+    <p>{{ site.count }} {{ "ticket" if site.count == 1 else "tickets" }} ? Highest priority {{ site.impact|capitalize }}</p>
+    <form action="/dashboard" method="post">
+      <input type="hidden" name="website_id" value="{{ site.id }}">
+      <button name="action" value="remove" aria-label="Remove {{ site.origin }} from dashboard">Remove</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+<details class="panel">
+  <summary>Clear dashboard</summary>
+  <p>Remove every website from this list?</p>
+  <form action="/dashboard" method="post"><button name="action" value="clear">Clear all websites</button></form>
+</details>
+{% else %}
+<p>Websites appear here when a scan creates tickets.</p>
+{% endif %}
+<a href="/">Start a new scan</a>
+{% endblock %}

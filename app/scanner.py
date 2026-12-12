@@ -9,9 +9,11 @@ from pathlib import Path
 
 from playwright.sync_api import Error, sync_playwright
 
-from app.config import CACHE_DIR, REPLAY, ROOT, USER_AGENT
+from app.config import CACHE_DIR, REPLAY, ROOT, USER_AGENT, UW_DEMO
 from app.network import ScanError, fetch, validate_url
 from app.second_engine import run_htmlcs
+from app.db import db
+from demo_site.routes import PAGES, demo_slug, page_settings, templates as demo_templates
 
 CACHE_VERSION = 1
 SCANNABLE_ASSETS = {"stylesheet", "image", "font"}
@@ -160,10 +162,39 @@ def _save_cache(path, result):
         temporary.unlink(missing_ok=True)
 
 
+def scan_hosted_demo(browser, url, *, current):
+    slug = demo_slug(url)
+    if not slug:
+        raise ScanError("Offline re-checks are available for staged pages only.")
+    state, attributes = ("fixed" if slug == "control" else "broken"), {}
+    if current:
+        with db() as connection:
+            state, attributes = page_settings(connection, slug)
+    html = demo_templates.get_template("page.html").render(
+        slug=slug, title=PAGES[slug], state=state, attributes=attributes,
+    )
+    with rendered_page(browser, url, document=encode_response("text/html; charset=utf-8", html.encode()),
+                       assets={}) as page:
+        result = audit(page)
+        result.update(url=url, final_url=url, rendered_html=page.content(), assets={}, cache_version=CACHE_VERSION)
+        return result
+
+
 def scan(url, *, browser=None, replay=REPLAY):
     url = validate_url(url).geturl()
     path = _cache_path(url)
     if replay:
+        if demo_slug(url):
+            path = path.with_name("staged-seed-" + path.name)
+            if not path.exists():
+                if browser is None:
+                    with chromium() as browser:
+                        return scan(url, browser=browser, replay=True)
+                result = scan_hosted_demo(browser, url, current=False)
+                _save_cache(path, result)
+                return result
+        elif url == UW_DEMO:
+            path = ROOT / "cache" / "accessible-university.json"
         try:
             result = json.loads(path.read_text(encoding="utf-8"))
             if result["cache_version"] != CACHE_VERSION:

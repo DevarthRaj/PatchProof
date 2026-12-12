@@ -33,6 +33,11 @@ def initialize():
                 summary TEXT,
                 error TEXT
             );
+            CREATE TABLE IF NOT EXISTS websites (
+                id TEXT PRIMARY KEY,
+                origin TEXT UNIQUE NOT NULL,
+                hidden INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1))
+            );
             CREATE TABLE IF NOT EXISTS tickets (
                 id TEXT PRIMARY KEY,
                 fingerprint TEXT UNIQUE NOT NULL,
@@ -42,7 +47,8 @@ def initialize():
                 payload TEXT NOT NULL,
                 live_message TEXT,
                 due REAL,
-                checking INTEGER NOT NULL DEFAULT 0
+                checking INTEGER NOT NULL DEFAULT 0,
+                website_id TEXT REFERENCES websites(id)
             );
             CREATE TABLE IF NOT EXISTS ticket_reports (
                 ticket_id TEXT NOT NULL REFERENCES tickets(id),
@@ -58,8 +64,16 @@ def initialize():
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
         """)
+        connection.execute("BEGIN IMMEDIATE")
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(tickets)")}
+        if "website_id" not in columns:
+            connection.execute("ALTER TABLE tickets ADD COLUMN website_id TEXT REFERENCES websites(id)")
+        connection.execute("CREATE INDEX IF NOT EXISTS tickets_website ON tickets(website_id)")
+        from app.sites import backfill_sites
+
+        backfill_sites(connection)
         connection.execute("UPDATE tickets SET checking = 0 WHERE checking = 1")
         connection.execute("""
             UPDATE scans SET state = 'Failed', error = 'The app restarted. Submit the URL to scan again.'
-            WHERE state IN ('Reported', 'Scanning', 'Scanned', 'Fix drafted') AND summary IS NULL
+            WHERE state IN ('Reported', 'Scanning', 'Scanned', 'Fix drafted', 'Sorting', 'Drafting', 'Verifying') AND summary IS NULL
         """)

@@ -5,6 +5,7 @@ import uuid
 
 from app.config import REPLAY
 from app.db import db
+from app.sites import register_site
 from demo_site.routes import apply_staged, demo_slug
 
 RECHECK_SECONDS = 60
@@ -62,6 +63,11 @@ def _event(connection, identifier, state):
     connection.execute("INSERT INTO ticket_events (ticket_id, state) VALUES (?, ?)", (identifier, state))
 
 
+def record_event(identifier, state):
+    with db() as connection:
+        _event(connection, identifier, state)
+
+
 def _transition(connection, ticket, state, message=None):
     due = time.time() + RECHECK_SECONDS if state in WATCH_STATES and not REPLAY else None
     connection.execute("""
@@ -71,44 +77,50 @@ def _transition(connection, ticket, state, message=None):
         _event(connection, ticket["id"], state)
 
 
-def _register(connection, scan, final_url, item, record):
-    proposal = record["proposal"]
-    fingerprint = hashlib.sha256(_json([scan["url"], final_url, proposal["operations"]]).encode()).hexdigest()
+def _register(connection, scan, final_url, rule, records, website_id):
+    fingerprint = hashlib.sha256(_json([final_url, rule]).encode()).hexdigest()
     existing = connection.execute("SELECT * FROM tickets WHERE fingerprint = ?", (fingerprint,)).fetchone()
+    payload = {"records": records}
+    state = "Verified in sandbox" if verified_records({"payload": payload}) else "Fix drafted"
     if existing:
         identifier = existing["id"]
-        payload = json.loads(existing["payload"])
-        if record not in payload["records"]:
-            payload["records"].append(record)
-        if (existing["state"] == "Fix drafted" and
-                record["verification"]["verdict"] in VERIFIED and not proposal["needs_review"]):
-            _transition(connection, existing, "Verified in sandbox")
-        if not REPLAY and not existing["checking"] and existing["state"] in {"Verified live", "Closed"}:
-            _transition(connection, existing, "Reopened", "A fresh report found the targeted issue again.")
-        connection.execute("UPDATE tickets SET payload = ? WHERE id = ?", (_json(payload), identifier))
+        if not existing["checking"]:
+            if existing["state"] in {"Verified live", "Closed"}:
+                _transition(connection, existing, "Reopened", "A fresh report found the targeted issue again.")
+            elif existing["state"] in {"Fix drafted", "Verified in sandbox"}:
+                _transition(connection, existing, state)
+            connection.execute("UPDATE tickets SET payload = ?, url = ? WHERE id = ?",
+                               (_json(payload), scan["url"], identifier))
     else:
         identifier = uuid.uuid4().hex
-        sandbox_passed = record["verification"]["verdict"] in VERIFIED and not proposal["needs_review"]
-        state = "Verified in sandbox" if sandbox_passed else "Fix drafted"
         connection.execute("""
-            INSERT INTO tickets (id, fingerprint, url, final_url, state, payload) VALUES (?, ?, ?, ?, ?, ?)
-        """, (identifier, fingerprint, scan["url"], final_url, state, _json({"records": [record]})))
-        for history_state in ["Reported", "Scanned", "Fix drafted"]:
+            INSERT INTO tickets (id, fingerprint, url, final_url, state, payload, website_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (identifier, fingerprint, scan["url"], final_url, state, _json(payload), website_id))
+        for history_state in ["Created", "Scanned", "Fix drafted"]:
             _event(connection, identifier, history_state)
-        if sandbox_passed:
+        if state == "Verified in sandbox":
             _event(connection, identifier, state)
-
-    connection.execute("INSERT OR IGNORE INTO ticket_reports VALUES (?, ?, ?, ?)",
-                       (identifier, scan["id"], item["rule_id"], _json(item["target"])))
     return identifier
 
 
 def save_scan(scan, summary, attempts):
+    groups = {}
+    for index, record in attempts.items():
+        rule = summary["items"][index]["rule_id"]
+        groups.setdefault(rule, []).append((index, record))
     with db() as connection:
         connection.execute("BEGIN IMMEDIATE")
-        for index, record in attempts.items():
-            item = summary["items"][index]
-            item["ticket_id"] = _register(connection, scan, summary["final_url"], item, record)
+        website_id = register_site(connection, summary["final_url"], show=bool(groups))
+        summary["website_id"] = website_id
+        for rule, group in groups.items():
+            identifier = _register(connection, scan, summary["final_url"], rule,
+                                   [record for _, record in group], website_id)
+            for index, _ in group:
+                item = summary["items"][index]
+                item["ticket_id"] = identifier
+                connection.execute("INSERT OR IGNORE INTO ticket_reports VALUES (?, ?, ?, ?)",
+                                   (identifier, scan["id"], rule, _json(item["target"])))
         connection.execute("UPDATE scans SET state = 'Complete', summary = ? WHERE id = ?",
                            (_json(summary), scan["id"]))
 
@@ -134,20 +146,21 @@ def advance(identifier, action):
             _transition(connection, ticket, "Sent to developer",
                         "The reporter marked the ticket as shared.")
         elif action == "deploy" and state in {"Verified in sandbox", "Sent to developer", "Reopened"}:
-            if REPLAY:
-                raise TicketActionError("Staged changes are disabled in replay mode.")
             slug = demo_slug(ticket["url"])
             if not slug or slug != demo_slug(ticket["final_url"]):
                 raise TicketActionError("Staged deployment is available on demo pages only.")
             records = verified_records(ticket)
             if not records:
                 raise TicketActionError("This ticket needs a verified draft before staging.")
+            if len(records) > 1 and any(record["verification"].get("scope") != "Checked together" for record in records):
+                raise TicketActionError("This group needs a passing group check before it can be applied together.")
             try:
-                apply_staged(connection, slug, records[0]["proposal"]["operations"])
+                apply_staged(connection, slug, [op for record in records for op in record["proposal"]["operations"]])
             except ValueError as exc:
                 raise TicketActionError(str(exc)) from exc
             _transition(connection, ticket, "Deployed (staged, demo pages only)",
                         "The selected patch was applied to the hosted staged demo page.")
+            _event(connection, identifier, "Marked applied (staged)")
         elif action == "close" and state == "Verified live":
             _transition(connection, ticket, "Closed", ticket["live_message"])
         else:
@@ -155,13 +168,13 @@ def advance(identifier, action):
 
 
 def claim_recheck(identifier):
-    if REPLAY:
-        raise TicketActionError("Live re-checks are disabled in replay mode.")
     with db() as connection:
         connection.execute("BEGIN IMMEDIATE")
         ticket = connection.execute("SELECT * FROM tickets WHERE id = ?", (identifier,)).fetchone()
         if not ticket or not verified_records(ticket):
             raise TicketActionError("This ticket needs a verified draft before a live re-check.")
+        if REPLAY and not demo_slug(ticket["url"]):
+            raise TicketActionError("Public-site live re-checks require an internet connection.")
         if ticket["checking"]:
             raise TicketActionError("A live re-check is already running.")
         connection.execute("UPDATE tickets SET checking = 1 WHERE id = ?", (identifier,))
@@ -171,6 +184,7 @@ def finish_recheck(identifier, *, cleared=None, message):
     with db() as connection:
         connection.execute("BEGIN IMMEDIATE")
         ticket = connection.execute("SELECT * FROM tickets WHERE id = ?", (identifier,)).fetchone()
+        _event(connection, identifier, "Re-checked")
         state = ticket["state"]
         if cleared is True and state != "Closed":
             state = "Verified live"

@@ -1,8 +1,10 @@
 import difflib
 import json
+from uuid import uuid4
 
 from playwright.sync_api import Error
 
+from app.config import DATA_DIR
 from app.scanner import audit, run_axe, sandbox_copy
 from app.triage import classify
 
@@ -94,42 +96,69 @@ def _apply(page, target, operations):
     }""", {"selector": target["selector"], "operations": operations})
 
 
-def verify(browser, baseline, violation, proposal):
-    result = {"verdict": "rejected", "reason": None, "axe": "not run", "htmlcs": "not run",
-              "htmlcs_codes": [], "smoke": "not run", "before_tree": "", "after_tree": "", "diff": ""}
-    target = classify(violation)
-    operations = proposal["operations"]
-    if target["bucket"] == 3 or not operations:
-        return {**result, "reason": target["reason"] or "The draft contains no patch operations."}
-    allowed = {"aria-label", "aria-labelledby", "alt", "lang"}
-    if any(op["selector"] != target["selector"] or not isinstance(op["value"], str)
-           or not (op["op"] == "set_text" or op["op"] == "set_attr" and op["attr"] in allowed)
-           for op in operations):
-        return {**result, "reason": "The sandbox only accepts text or naming attributes on the selected element."}
-
-    try:
-        with sandbox_copy(browser, baseline) as page:
+def verify_batch(browser, baseline, drafts):
+    """Apply one rule's drafts to one sandbox copy and audit the combined result."""
+    evidence = []
+    with sandbox_copy(browser, baseline) as page:
+        counts = page.evaluate(COUNTS)
+        before = run_axe(page)
+        for violation, proposal in drafts:
+            target = classify(violation)
+            operations = proposal["operations"]
+            allowed = {"aria-label", "aria-labelledby", "alt", "lang"}
+            if target["bucket"] == 3 or not operations or any(
+                op["selector"] != target["selector"] or not isinstance(op["value"], str)
+                or not (op["op"] == "set_text" or op["op"] == "set_attr" and op["attr"] in allowed)
+                for op in operations
+            ):
+                raise ValueError("The sandbox only accepts text or naming attributes on a supported target.")
             locator = page.locator(target["selector"])
             if locator.count() != 1:
-                return {**result, "reason": "The selector must match exactly one element in the sandbox."}
-            before = run_axe(page)
+                raise ValueError("The selector must match exactly one element in the sandbox.")
             if not any(same_target(item, target) for item in before["violations"]):
-                return {**result, "reason": "The target finding could not be reproduced in the sandbox."}
-            counts = page.evaluate(COUNTS)
-            before_html = _snippet(locator)
-            result["before_tree"] = locator.aria_snapshot(timeout=2500)
-            _apply(page, target, operations)
-            after_html = _snippet(locator)
-            result["after_tree"] = locator.aria_snapshot(timeout=2500)
-            result["diff"] = "\n".join(difflib.unified_diff(
-                before_html.splitlines(), after_html.splitlines(),
-                fromfile="before", tofile="sandbox draft", lineterm="",
-            ))
-            after = audit(page)
-            after_counts = page.evaluate(COUNTS)
-    except Error:
-        return {**result, "reason": "Chromium could not apply or inspect the patch on this target."}
+                raise ValueError("The target finding could not be reproduced in the sandbox.")
+            evidence.append((target, locator, _snippet(locator), locator.aria_snapshot(timeout=2500), operations))
 
+        for target, _, _, _, operations in evidence:
+            _apply(page, target, operations)
+        after = audit(page)
+        after_counts = page.evaluate(COUNTS)
+        new_keys = ({violation_key(item) for item in after["violations"]}
+                    - {violation_key(item) for item in baseline["violations"]})
+        results = [_evaluate(baseline, after, target, locator, before_html, before_tree, counts, after_counts, new_keys)
+                   for target, locator, before_html, before_tree, _ in evidence]
+        for result, (_, locator, _, _, _) in zip(results, evidence, strict=True):
+            result["screenshot"] = _screenshot(locator)
+        return results
+
+
+def _screenshot(locator):
+    name = uuid4().hex + ".png"
+    folder = DATA_DIR / "screenshots"
+    folder.mkdir(parents=True, exist_ok=True)
+    old = locator.evaluate("""node => {
+        const previous = node.getAttribute('style');
+        node.style.setProperty('outline', '3px solid #e40019', 'important');
+        node.style.setProperty('outline-offset', '-3px', 'important');
+        return previous;
+    }""")
+    try:
+        locator.screenshot(path=folder / name, timeout=2000, animations="disabled")
+        return name
+    except Error:
+        return None
+    finally:
+        locator.evaluate("(node, old) => old === null ? node.removeAttribute('style') : node.setAttribute('style', old)", old)
+
+
+def _evaluate(baseline, after, target, locator, before_html, before_tree, counts, after_counts, new_keys):
+    after_html = _snippet(locator)
+    result = {
+        "verdict": "rejected", "reason": None, "before_tree": before_tree,
+        "after_tree": locator.aria_snapshot(timeout=2500),
+        "diff": "\n".join(difflib.unified_diff(before_html.splitlines(), after_html.splitlines(),
+                                                fromfile="before", tofile="sandbox draft", lineterm="")),
+    }
     remaining = any(same_target(item, target) for item in after["violations"])
     new_keys = ({violation_key(item) for item in after["violations"]}
                 - {violation_key(item) for item in baseline["violations"]})
@@ -154,3 +183,13 @@ def verify(browser, baseline, violation, proposal):
         return {**result, "reason": " ".join(reasons)}
     return {**result, "verdict": ("verified_two_engines" if second == "matching finding cleared"
                                   else "verified_single_engine")}
+
+
+def verify(browser, baseline, violation, proposal):
+    try:
+        return verify_batch(browser, baseline, [(violation, proposal)])[0]
+    except (Error, ValueError) as exc:
+        return {"verdict": "rejected", "reason": str(exc) if isinstance(exc, ValueError)
+                else "Chromium could not apply or inspect the patch on this target.",
+                "axe": "not run", "htmlcs": "not run", "htmlcs_codes": [],
+                "smoke": "not run", "before_tree": "", "after_tree": "", "diff": ""}

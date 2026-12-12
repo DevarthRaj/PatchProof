@@ -2,39 +2,61 @@
 
 PatchProof turns a complaint about a government web page into a developer-ready, independently verified fix ticket, for people who do not have the source code, and re-checks the live page until it is fixed.
 
-## Run
+## Run the demo
 
-From the repository root in Bash, including Git Bash on Windows, run the command below. The first run prepares a Python 3.11+ virtual environment, project packages, and Chromium. The app listens on `http://127.0.0.1:8000` by default.
+On Windows, double-click **run.bat** for offline replay. From PowerShell, run **.\run.bat live** to scan public websites or install dependencies on first use.
 
-```sh
-./run.sh
-```
+From the repo in Bash or Git Bash, run `./run_local.sh`. The default is offline replay on `http://127.0.0.1:8000`. For a fresh checkout, run `REPLAY=0 ./run_local.sh` once with internet access to install Python packages and Chromium. Use `REPLAY=0 ./run_local.sh` to scan other public websites. Replay has a separate database under `data/replay`. Set `PORT` if port 8000 is occupied, and match `DEMO_BASE_URL` if you configured it explicitly.
 
-Choose **Registration** from the staged demos, or paste `http://127.0.0.1:8000/demo/registration`. Submit it, then open the `label` ticket for `#contact-email`. The ticket has the rendered DOM diff, the before and after accessibility tree, and a rejected constructed attempt. Choose **Mark as deployed (staged)**, then **Re-check live**. To repeat the walkthrough, use **Set staged demo to broken** on the registration page.
+1. Click **Accessible University (fictional)**. The website report opens after scanning. Use **View scan findings** for the three numbers and the **Form labels** ticket for the grouped fixes.
+2. Start a new report and click **Registration**. Open the label ticket. Show the diff, accessibility tree, and constructed rejection.
+3. Click **Mark as deployed (staged)** and then **Re-check live**. The badge changes after a fresh scan. In replay, PatchProof scans the current local staged page in memory for this step. To repeat, set the registration demo to broken on its demo page.
 
-Copy `.env.example` to `.env` and set `ADAPTION_API_KEY` and `ADAPTION_MODEL` to enable suggestions for ambiguous names. Run `python -m scripts.llm_smoke_test` with the project virtual environment active to list models and send a connectivity check. If you change the app’s port, set `DEMO_BASE_URL` to the matching origin.
+The University of Washington snapshot is bundled. The app caches the local demo starting pages when first used. Replay runs without outbound requests after installation. A public site?s live re-check requires live mode.
+
+## Real vs staged
+
+| Real | Staged |
+| --- | --- |
+| Scanning public pages and drafting fixes with rules and optional Adaption suggestions | The deployment step applies patches to PatchProof?s own demo pages |
+| Applying a sandbox patch, re-scanning with both engines, and showing rejected fixes | Department integration is staged. Gmail delivery is available for public-site tickets after setup |
+| Before and after accessibility tree, and a fresh live re-check | The rejected registration example is constructed to demonstrate the rejection path |
+
+**Rule-verified by two engines** means both engines found the target issue before the patch and cleared it afterward.
+
+## Measured in this workspace
+
+- The staged registration demo took **6.4 seconds** from clicking the sample to seeing tickets in the replay run. The app labels the stopwatch by its actual start event.
+- Both engines reported **zero errors** across the four tested PatchProof screens in desktop light mode and mobile dark mode. See `reports/own_ui_audit.json`.
+- The baseline sampled **15** findings. The PatchProof loop cleared **13 of 13** findings that HTML_CodeSniffer could score. The one-shot comparison needs Adaption credentials. The **10** generated labels in `labels_to_review.csv` are awaiting hand review.
+
+With the project virtual environment active:
 
 ```sh
 python -m pytest
+python -m scripts.audit_own_ui
 python -m scripts.scan_batch urls.txt
+python -m scripts.baseline
+python -m scripts.label_check
 ```
 
-Run these commands with the project virtual environment active. Supply one public URL per line for the batch script. The report defaults to `reports/scan_stats.json`. The app appends fix attempts to `data/fix_log.jsonl`, and stores tickets in SQLite under `data/`.
-
-## Real
-
-- Axe and HTML_CodeSniffer run locally against the rendered page. A fix is **rule-verified by two engines** only when both engines flagged the target before the change and both clear it afterward. The verifier checks for new axe findings and changes to counts of inputs, links, buttons, and headings.
-- Tickets include a **selector + snippet against the rendered page** and the affected element’s accessibility tree. The app checks tickets marked as sent or staged about once a minute while running. A fresh scan must clear the targeted findings before the ticket becomes **Verified live**.
-- `REPLAY=1` loads an existing cache entry for the submitted URL. Drafts are checked using cached page content and assets. In replay mode, live re-checks and Adaption calls are disabled.
-
-## Staged
-
-- The registration, service directory, and clean control pages are local samples. A staged deployment applies the ticket’s verified patch only to the matching hosted demo page.
-- The rejected baseline is a constructed example with a missing label reference. Marking a ticket as sent records the report’s handoff in SQLite. Sharing the ticket is manual.
+Supply one public URL per line for the batch report. To run the one-shot baseline, set `ADAPTION_API_KEY` and `ADAPTION_MODEL` in a local `.env` and run with `REPLAY=0`. The baseline uses the same cached demo pages for both arms.
 
 ## Limits
 
-- Scans cover public pages rendered from server HTML and a bounded set of styles, images, and fonts. Client-side application scripts and embedded frames are outside this version’s coverage.
-- CAPTCHA decisions, image descriptions, and language guesses require human judgment. Color-contrast fixes are outside this version’s scope. HTML_CodeSniffer findings with no observed axe mapping are listed for inspection.
-- Scan evidence and optional notes are stored locally. The hackathon app uses one server process and is intended for local or trusted demo use.
-- HTML_CodeSniffer uses WCAG2AA. The two vendored JS engines are axe-core 4.10.3 and HTML_CodeSniffer 2.5.1. Their licenses are in `vendor/`.
+CAPTCHA alternatives, image meaning, layout changes, and security decisions need people. A clean scan covers the automated checks that ran. A DOM patch gives the developer a selector + snippet against the rendered page. The source fix belongs in the site?s code. Adoption is untested. The layout smoke check compares counts of inputs, links, buttons, and headings. Scans cover server-rendered HTML and a bounded set of styles, images, and fonts. Client-side application scripts and embedded frames are outside that coverage.
+
+## Credit
+
+[Accessible University](https://projects.accesscomputing.uw.edu/au/before.html) is a fictional teaching site by the University of Washington, licensed [Creative Commons BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). PatchProof?s bundled snapshot preserves the rendered HTML, captured assets, and scan findings for offline use.
+
+
+## Send a public-site ticket through Gmail
+
+1. Enable the Gmail API in Google Cloud, configure the OAuth consent screen, and add your Google account as a test user if the app is in Testing. Create a **Web application** OAuth client with the redirect URI **http://127.0.0.1:8000/gmail/callback**.
+2. Put the client ID and secret in the local .env file as GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET. Set GMAIL_REDIRECT_URI to the exact registered URI. Start with **.\run.bat live** and open the matching address in your browser.
+3. Set PATCHPROOF_PUBLIC_URL to the public HTTPS address that serves this PatchProof instance so the recipient can open the report.
+4. Choose **Find support email and draft an email** on the website report. **Send with Gmail** opens a draft in the signed-in Gmail account. Review it and click **Send** in Gmail. This browser option works without app OAuth setup.
+5. To send directly from PatchProof, use the connected Google account option after enabling the Gmail API and configuring OAuth.
+
+The email links to the website report and its tickets ordered by axe impact. The Dashboard is available on the local server. **Remove** and **Clear dashboard** hide entries while keeping shared report links available. A new scan that creates a ticket adds the website back. Keep OAuth credentials in .env.
