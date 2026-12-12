@@ -81,3 +81,22 @@ def test_banner_links_landmark_and_placeholder(monkeypatch, tmp_path):
         result = verifier.verify(browser, baseline, target, proposal)
         assert result["verdict"].startswith("verified_"), result["reason"]
         assert "Read news" in result["after_tree"]
+
+def test_sniffer_only_label_is_grouped_and_verified_once(monkeypatch, tmp_path):
+    from app.workflow import merge_sniffer_findings
+    from app.triage import classify
+
+    monkeypatch.setattr(verifier, "DATA_DIR", tmp_path)
+    fixture = {"final_url": "https://example.org/form", "assets": {}, "rendered_html":
+               '<html lang="en"><title>Form</title><main><h1>Form</h1><input id="email" placeholder="Email"></main></html>'}
+    with scanner.chromium() as browser:
+        with scanner.sandbox_copy(browser, fixture) as page:
+            baseline = {**fixture, **scanner.audit(page)}
+            items = [classify(item) for item in baseline["violations"]]
+            merge_sniffer_findings(page, baseline, items)
+            field, = [i for i in items if i["rule_id"] == "label" and i["canonical"] == "#email"]
+            assert field["source_engine"] == "HTML_CodeSniffer"
+            proposal = propose(field, **verifier.target_context(page, field))
+        check = verifier.verify(browser, baseline, field, proposal)
+        assert check["verdict"] == "verified_single_engine", check["reason"]
+        assert check["htmlcs"] == "matching finding cleared"

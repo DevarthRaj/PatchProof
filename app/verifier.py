@@ -7,12 +7,14 @@ from playwright.sync_api import Error
 
 from app.config import DATA_DIR
 from app.scanner import audit, run_axe, sandbox_copy
+from app.second_engine import run_htmlcs
 from app.triage import classify
 
 HTMLCS_CODES = {
     "html-has-lang": {"WCAG2AA.Principle3.Guideline3_1.3_1_1.H57.2"},
     "label": {
-        "WCAG2AA.Principle4.Guideline4_1.4_1_2.H91.InputText.Name",
+        *{f"WCAG2AA.Principle4.Guideline4_1.4_1_2.H91.{kind}.Name"
+          for kind in ("InputText", "InputPassword", "InputEmail", "Textarea", "InputSearch", "InputTel", "InputUrl")},
         "WCAG2AA.Principle1.Guideline1_3.1_3_1.F68",
     },
     "link-name": {
@@ -214,6 +216,8 @@ def verify_batch(browser, baseline, drafts):
     with sandbox_copy(browser, baseline) as page:
         counts = page.evaluate(COUNTS)
         before = run_axe(page)
+        has_sniffer = any(item.get("source_engine") == "HTML_CodeSniffer" for item, _ in drafts)
+        before_messages = run_htmlcs(page) if has_sniffer else None
         for violation, proposal in drafts:
             target = classify(violation)
             operations = proposal["operations"]
@@ -236,7 +240,11 @@ def verify_batch(browser, baseline, drafts):
             locator = page.locator(selector)
             if locator.count() != 1:
                 raise ValueError("The selector must match exactly one element in the sandbox.")
-            if not any(same_target(item, target) for item in before["violations"]):
+            if target.get("source_engine") == "HTML_CodeSniffer":
+                codes = set(target["source_codes"])
+                if matching_codes(before_messages or [], target, codes) != codes:
+                    raise ValueError("HTML_CodeSniffer could not reproduce all original errors at this target.")
+            elif not any(same_target(item, target) for item in before["violations"]):
                 raise ValueError("The target finding could not be reproduced in the sandbox.")
             if rule == "marquee":
                 path = locator.evaluate("""node => {
@@ -301,6 +309,11 @@ def _evaluate(baseline, after, target, locator, before_html, before_tree, counts
         smoke="element counts unchanged" if counts == after_counts else "element counts changed",
     )
     reasons = []
+    sniffer_only = target.get("source_engine") == "HTML_CodeSniffer"
+    if sniffer_only:
+        result["axe"] = "target finding remains" if remaining else "checked for regressions"
+        if second != "matching finding cleared" and second != "matching finding remains":
+            reasons.append("HTML_CodeSniffer could not confirm the original errors cleared.")
     if remaining:
         reasons.append("Axe still reports the original finding at this target.")
     if target_incomplete(after, target):
@@ -313,7 +326,7 @@ def _evaluate(baseline, after, target, locator, before_html, before_tree, counts
         reasons.append("Input, link, button, or heading counts changed.")
     if reasons:
         return {**result, "reason": " ".join(reasons)}
-    return {**result, "verdict": ("verified_two_engines" if second == "matching finding cleared"
+    return {**result, "verdict": ("verified_two_engines" if second == "matching finding cleared" and not sniffer_only
                                   else "verified_single_engine")}
 
 

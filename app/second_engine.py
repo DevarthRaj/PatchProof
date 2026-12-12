@@ -19,7 +19,7 @@ def run_htmlcs(page):
             HTMLCS.process("WCAG2AA", document, () => {
                 clearTimeout(timeout);
                 resolve(HTMLCS.getMessages().map(item => ({
-                    code: item.code,
+                    code: item.code, message: item.msg,
                     selector: window.patchproofSelector(item.element),
                     type: item.type
                 })));

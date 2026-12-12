@@ -60,7 +60,7 @@
           {% set explanation = experience.get("captcha" if "CAPTCHA" in (item.reason or "") else item.rule_id) %}
           <li>
             <p><strong>{{ explanation[0] if explanation else item.rule_id }}</strong></p>
-            <small class="muted">{{ item.rule_id }}{% if explanation and explanation[1] %} ? WCAG {{ explanation[1] }}{% endif %}</small>
+            <small class="muted">{{ item.source_engine or 'axe-core' }} &middot; {{ item.rule_id }}{% if explanation and explanation[1] %} ? WCAG {{ explanation[1] }}{% endif %}</small>
             {% if key == "rejected" %}<p><strong>Why this failed</strong> &middot; <code>{{ item.selector }}</code></p>
               <p>{{ item.verification_reason or "The verification reason was not saved with this scan." }}</p>
             {% elif item.reason %}<p>{{ item.reason }}</p>

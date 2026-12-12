@@ -278,7 +278,7 @@ def _group_log_findings(scans):
                 if item.get("verification_verdict") == "verified_two_engines":
                     reason = "Rule-verified by two engines. Both checks cleared the finding in the sandbox."
                 elif item.get("verification_verdict") == "verified_single_engine":
-                    reason = "Axe cleared the finding in the sandbox. Only one engine confirmed this fix."
+                    reason = f"{item.get('source_engine') or 'axe-core'} reported the original finding. One engine confirmed the sandbox fix."
             elif state == "rejected":
                 label = "Rejected"
                 reason = item.get("verification_reason") or "The reason was not saved with this scan."

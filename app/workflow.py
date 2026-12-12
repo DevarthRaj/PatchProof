@@ -37,12 +37,37 @@ def match_note(page, note):
         .slice(0, 8).map(window.patchproofSelector)""", ", ".join(selectors))
 
 
-def extra_htmlcs(result, items):
-    if result["htmlcs"] is None:
-        return []
-    overlap = {(item["canonical"], code) for item in items for code in HTMLCS_CODES.get(item["rule_id"], ())}
-    return [message for message in result["htmlcs"] if message["type"] == 1
-            and (message["selector"], message["code"]) not in overlap]
+def merge_sniffer_findings(page, result, items):
+    messages = [m for m in result["htmlcs"] or [] if m["type"] == 1]
+    selectors = list({m["selector"] for m in messages if m["selector"]})
+    nodes = page.evaluate("""selectors => Object.fromEntries(selectors.map(selector => {
+        const el = document.querySelector(selector);
+        return [selector, el && {tag: el.localName, html: el.cloneNode(false).outerHTML,
+            captcha: !!el.closest('[id*="captcha" i],[class*="captcha" i],[src*="captcha" i]')}];
+    }))""", selectors)
+    indexed = {(i["canonical"], i["rule_id"]): i for i in items}
+    for message in messages:
+        selector, code = message["selector"], message["code"]
+        node = nodes.get(selector) or {}
+        candidates = [rule for rule, codes in HTMLCS_CODES.items() if code in codes]
+        rule = ("select-name" if node.get("tag") == "select" else "label") if len(candidates) > 1 else next(iter(candidates), code)
+        key = selector, rule
+        item = indexed.get(key) if selector else None
+        if item is None:
+            item = classify({"rule_id": rule, "selector": selector, "canonical": selector,
+                             "target": [selector], "html": node.get("html", ""), "captcha": node.get("captcha", False),
+                             "impact": "unknown", "description": message.get("message") or code,
+                             "page_lang": result["page_lang"], "source_engine": "HTML_CodeSniffer"})
+            if not candidates or not node:
+                item.update(bucket=3, not_attempted=False, reason=message.get("message") or
+                            "Review this HTML_CodeSniffer error. No automatic repair is available for this target.")
+            items.append(item)
+            indexed[key] = item
+        elif item.get("source_engine") != "HTML_CodeSniffer":
+            item["source_engine"] = "axe-core and HTML_CodeSniffer"
+        codes = item.setdefault("source_codes", [])
+        if code not in codes:
+            codes.append(code)
 
 
 def run_scan(identifier):
@@ -56,10 +81,10 @@ def run_scan(identifier):
             items = [classify(item) for item in result["violations"]]
             summary = {"items": items, "llm": "Rule-based fixes", "engine_mode": result["engine_mode"],
                        "final_url": result["final_url"], "lang": result["page_lang"], "replay": REPLAY,
-                       "htmlcs_extra": extra_htmlcs(result, items),
                        "sublinks": discover_sublinks(result["final_url"], result["rendered_html"])}
             scan_state(identifier, "Drafting")
             with sandbox_copy(browser, result) as page:
+                merge_sniffer_findings(page, result, items)
                 summary["note_matches"] = match_note(page, report["note"])
                 for item in items:
                     if item["bucket"] != 3:

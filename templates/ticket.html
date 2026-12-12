@@ -4,7 +4,7 @@
   {% if verification.reason %}<p>{{ verification.reason }}</p>{% endif %}
   <dl class="engine-results">
     <div><dt>Axe</dt><dd>{{ verification.axe }}</dd></div>
-    <div><dt>Second engine</dt><dd>{{ verification.htmlcs }}</dd></div>
+    <div><dt>HTML_CodeSniffer</dt><dd>{{ verification.htmlcs }}</dd></div>
     <div><dt>Smoke check</dt><dd>{{ verification.smoke }}</dd></div>
   </dl>
   {% if verification.htmlcs_codes %}
