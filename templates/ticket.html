@@ -37,6 +37,9 @@
 <p>{{ fix_count }} {{ "fix" if fix_count == 1 else "fixes" }}, {{ lines_changed }} lines changed</p>
 <p class="url">{{ ticket.url }}</p>
 <p>Priority <strong>{{ priority|capitalize }}</strong></p>
+<form method="post" action="/ticket/{{ ticket.id }}/explain">
+  <button type="submit">Explain the user impact</button>
+</form>
 {% if website_id %}<p><a href="/website/{{ website_id }}">View all tickets for this website</a></p>{% endif %}
 <section class="panel ticket-status">
   <h2>Ticket status</h2>

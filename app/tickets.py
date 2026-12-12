@@ -5,7 +5,7 @@ import uuid
 
 from app.config import REPLAY
 from app.db import db
-from app.sites import register_site
+from app.sites import register_site, save_sublinks
 from demo_site.routes import apply_staged, demo_slug
 
 RECHECK_SECONDS = 60
@@ -46,11 +46,11 @@ def get_ticket(identifier):
     return ticket
 
 
-def create_scan(url, note):
+def create_scan(url, note, *, scope=None):
     identifier = uuid.uuid4().hex
     with db() as connection:
-        connection.execute("INSERT INTO scans (id, url, note, state) VALUES (?, ?, ?, 'Reported')",
-                           (identifier, url, note))
+        connection.execute("INSERT INTO scans (id, url, note, state, scope) VALUES (?, ?, ?, 'Reported', ?)",
+                           (identifier, url, note, scope))
     return identifier
 
 
@@ -113,6 +113,7 @@ def save_scan(scan, summary, attempts):
         connection.execute("BEGIN IMMEDIATE")
         website_id = register_site(connection, summary["final_url"], show=bool(groups))
         summary["website_id"] = website_id
+        save_sublinks(connection, website_id, scan["id"], scan["url"], summary["final_url"], summary.get("sublinks", []))
         for rule, group in groups.items():
             identifier = _register(connection, scan, summary["final_url"], rule,
                                    [record for _, record in group], website_id)

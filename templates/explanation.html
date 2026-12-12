@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}User impact | PatchProof{% endblock %}
+{% block content %}
+<a class="back" href="{{ back }}">Back to finding</a>
+<h1>User impact</h1>
+<section class="panel">
+  <h2><code>{{ item.rule_id }}</code></h2>
+  <p>{{ text }}</p>
+  <p class="muted">{{ "Gemini explanation" if generated else "Built-in explanation" }}</p>
+</section>
+{% endblock %}

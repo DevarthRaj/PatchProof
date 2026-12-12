@@ -55,6 +55,27 @@ def _entries(rows):
     return sorted(tickets, key=lambda ticket: (ticket["priority"], ticket["path"], ticket["rule"], ticket["id"]))
 
 
+def save_sublinks(connection, identifier, scan_id, requested_url, final_url, links):
+    connection.executemany("""
+        INSERT INTO website_sublinks (website_id, url, path, label) VALUES (?, ?, ?, ?)
+        ON CONFLICT(website_id, url) DO UPDATE SET label =
+            CASE WHEN excluded.label = '' THEN website_sublinks.label ELSE excluded.label END
+    """, ((identifier, link["url"], link["path"], link["label"]) for link in links))
+    for url in {requested_url, final_url}:
+        parts = urlsplit(url)
+        if not parts.query:
+            path_url = report_origin(url) + (parts.path or "/")
+            connection.execute("""
+                UPDATE website_sublinks SET scan_id = ? WHERE website_id = ? AND url = ?
+            """, (scan_id, identifier, path_url))
+
+
+def sublink_exists(identifier, url):
+    with db() as connection:
+        return connection.execute("SELECT 1 FROM website_sublinks WHERE website_id = ? AND url = ?",
+                                  (identifier, url)).fetchone() is not None
+
+
 def get_website(identifier):
     with db() as connection:
         row = connection.execute("SELECT * FROM websites WHERE id = ?", (identifier,)).fetchone()
@@ -62,7 +83,11 @@ def get_website(identifier):
             return None
         tickets = connection.execute("SELECT id, url, final_url, state, payload FROM tickets WHERE website_id = ?",
                                      (identifier,)).fetchall()
-    return {**dict(row), "tickets": _entries(tickets)}
+        links = connection.execute("""
+            SELECT url, path, label, scan_id FROM website_sublinks
+            WHERE website_id = ? ORDER BY scan_id IS NOT NULL, length(path), path LIMIT 50
+        """, (identifier,)).fetchall()
+    return {**dict(row), "tickets": _entries(tickets), "sublinks": links}
 
 
 def websites():

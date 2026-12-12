@@ -60,3 +60,9 @@ CAPTCHA alternatives, image meaning, layout changes, and security decisions need
 5. To send directly from PatchProof, use the connected Google account option after enabling the Gmail API and configuring OAuth.
 
 The email links to the website report and its tickets ordered by axe impact. The Dashboard is available on the local server. **Remove** and **Clear dashboard** hide entries while keeping shared report links available. A new scan that creates a ticket adds the website back. Keep OAuth credentials in .env.
+
+## Linked pages and user impact
+
+After a scan, **Website report** lists public same-site links found in its rendered HTML. Choose **Scan page** next to a link to run the same checks and add its tickets to the website report. The linked scans skip sign-in or transaction paths, links with query parameters, and downloads. A page that needs a login may only show its public content.
+
+Choose **Explain the user impact** on a finding or ticket for a plain-language explanation. To enable Gemini locally in live mode, set GEMINI_API_KEY in .env. GEMINI_MODEL defaults to gemini-3.8-flash and can be set to another Gemini model. Gemini receives the check, reported impact, element type, and rule guidance. The explanation describes possible user impact. If Gemini is unavailable, the app uses the built-in explanation.

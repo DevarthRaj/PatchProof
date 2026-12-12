@@ -13,7 +13,7 @@ from app.config import CACHE_DIR, REPLAY, ROOT, USER_AGENT, UW_DEMO
 from app.network import ScanError, fetch, validate_url
 from app.second_engine import run_htmlcs
 from app.db import db
-from demo_site.routes import PAGES, demo_slug, page_settings, templates as demo_templates
+from demo_site.routes import PAGES, demo_slug, origin, page_settings, templates as demo_templates
 
 CACHE_VERSION = 1
 SCANNABLE_ASSETS = {"stylesheet", "image", "font"}
@@ -131,7 +131,7 @@ def run_axe(page):
             const selector = node.target.length === 1 && typeof node.target[0] === 'string' ? node.target[0] : null;
             const element = selector && document.querySelector(selector);
             return {
-                rule_id: rule.id, impact: node.impact || rule.impact, target: node.target,
+                rule_id: rule.id, description: rule.description, impact: node.impact || rule.impact, target: node.target,
                 selector, canonical: window.patchproofSelector(element), html: node.html,
                 page_lang: language, captcha: captcha(element)
             };
@@ -180,9 +180,11 @@ def scan_hosted_demo(browser, url, *, current):
         return result
 
 
-def scan(url, *, browser=None, replay=REPLAY):
+def scan(url, *, browser=None, replay=REPLAY, allowed_origin=None):
     url = validate_url(url).geturl()
     path = _cache_path(url)
+    if allowed_origin is not None and origin(url) != allowed_origin:
+        raise ScanError("The linked page must be on the same site.")
     if replay:
         if demo_slug(url):
             path = path.with_name("staged-seed-" + path.name)
@@ -201,14 +203,16 @@ def scan(url, *, browser=None, replay=REPLAY):
                 raise ValueError("Cache version mismatch")
         except (OSError, ValueError, KeyError) as exc:
             raise ScanError("Replay has no usable cached scan for this exact URL.") from exc
+        if allowed_origin is not None and origin(result["final_url"]) != allowed_origin:
+            raise ScanError("The cached link redirects to a different site.")
         return result
 
     if browser is None:
         with chromium() as browser:
-            return scan(url, browser=browser, replay=False)
+            return scan(url, browser=browser, replay=False, allowed_origin=allowed_origin)
 
     deadline = time.monotonic() + 30
-    final_url, status, content_type, body = fetch(url, deadline)
+    final_url, status, content_type, body = fetch(url, deadline, allowed_origin=allowed_origin)
     if status != 200 or content_type.split(";")[0].strip().lower() != "text/html":
         raise ScanError(f"Expected a public HTML page with HTTP 200, received HTTP {status}.")
     assets = {}

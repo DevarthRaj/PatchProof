@@ -9,9 +9,10 @@ from fastapi.templating import Jinja2Templates
 
 from app import gmail
 from app.contact import find_contacts, valid_email
+from app.explain import explain_with_gemini
 from app.config import DATA_DIR, DEMO_BASE_URL, PITCH, REPLAY, ROOT, UW_DEMO
 from app.network import ScanError, validate_url
-from app.sites import get_website, impact_rank, remove_from_dashboard, report_origin, site_for_url, websites
+from app.sites import get_website, impact_rank, remove_from_dashboard, report_origin, site_for_url, sublink_exists, websites
 from app.tickets import TicketActionError, advance, claim_recheck, create_scan, get_scan, get_ticket, record_event, verified_records
 from app.workflow import run_recheck, run_scan
 from demo_site.routes import PAGES, demo_slug, origin
@@ -90,7 +91,8 @@ def show_scan(request: Request, identifier: str, details: bool = False):
     if destination and not details:
         return RedirectResponse(destination, status_code=303)
     groups = {key: [] for key in ("checked", "rejected", "person", "skipped")}
-    for item in (report["summary"] or {}).get("items", []):
+    for index, item in enumerate((report["summary"] or {}).get("items", [])):
+        item["explain_index"] = index
         key = item.get("result_state")
         if key is None:
             key = "skipped" if item["not_attempted"] else "person"
@@ -103,11 +105,15 @@ def show_scan(request: Request, identifier: str, details: bool = False):
         groups[key].append(item)
     for items in groups.values():
         items.sort(key=lambda item: impact_rank(item.get("impact")))
+    skipped_examples = {}
+    for item in groups["skipped"]:
+        skipped_examples.setdefault(item["rule_id"], item["explain_index"])
     summary = report["summary"]
     return templates.TemplateResponse(request, "scan.html", {
         "scan": report, "groups": groups, "experience": EXPERIENCE,
         "website_id": site_for_url(summary["final_url"]) if summary else None,
         "skipped_rules": sorted(Counter(item["rule_id"] for item in groups["skipped"]).items()),
+        "skipped_examples": skipped_examples,
     })
 
 
@@ -155,6 +161,33 @@ def show_ticket(request: Request, identifier: str):
     _ticket(identifier)
     record_event(identifier, "Opened")
     return _ticket_view(request, _ticket(identifier))
+
+
+def _explanation_view(request, item, back):
+    key = "captcha" if item.get("captcha") else item["rule_id"]
+    guidance = EXPERIENCE.get(key, ("", ""))[0] or item.get("description", "")
+    generated = explain_with_gemini(item, guidance) if _dashboard_allowed(request) else None
+    text = generated or guidance or "The automated check flagged this element. Review the result to determine who it affects."
+    return templates.TemplateResponse(request, "explanation.html", {
+        "item": item, "text": text, "generated": bool(generated), "back": back,
+    })
+
+
+@router.post("/ticket/{identifier}/explain")
+def explain_ticket(request: Request, identifier: str):
+    ticket = _ticket(identifier)
+    item = min((record["target"] for record in ticket["payload"]["records"]),
+               key=lambda target: impact_rank(target.get("impact")))
+    return _explanation_view(request, item, f"/ticket/{identifier}")
+
+
+@router.post("/scan/{identifier}/explain")
+def explain_finding(request: Request, identifier: str, finding: int = Form()):
+    scan = _scan(identifier)
+    items = (scan["summary"] or {}).get("items", [])
+    if finding < 0 or finding >= len(items):
+        raise HTTPException(404, "Finding not found.")
+    return _explanation_view(request, items[finding], f"/scan/{identifier}?details=1")
 
 
 @router.get("/ticket/{identifier}/image/{name}")
@@ -241,6 +274,18 @@ def website_report(request: Request, identifier: str, scan: str = ""):
         "site": site, "email_lookup": bool(site["tickets"]) and _can_contact(site),
         "report_link": _report_link(request, site), "scan_id": scan if own_scan else None,
     })
+
+
+@router.post("/website/{identifier}/scan-link")
+def scan_link(request: Request, identifier: str, url: str = Form()):
+    if not _dashboard_allowed(request):
+        raise HTTPException(404)
+    site = _website(identifier)
+    if not sublink_exists(identifier, url):
+        raise HTTPException(404, "This page was not discovered on the website.")
+    scan_id = create_scan(url, "", scope=site["origin"])
+    request.app.state.executor.submit(run_scan, scan_id)
+    return RedirectResponse(f"/scan/{scan_id}", status_code=303)
 
 
 def _can_contact(site):

@@ -33,4 +33,26 @@
     {% endfor %}
   </ol>
 </section>
+{% if dashboard_allowed(request) %}
+<section class="panel">
+  <h2>Linked pages</h2>
+  {% if site.sublinks %}
+  <p>Choose a public page to scan. Its tickets appear in this website report.</p>
+  <ul class="finding-list">
+    {% for link in site.sublinks %}
+    <li>
+      <p class="url">{{ link.label or link.path }}{% if link.label %} <small>{{ link.path }}</small>{% endif %}</p>
+      <form class="actions" method="post" action="/website/{{ site.id }}/scan-link">
+        <input type="hidden" name="url" value="{{ link.url }}">
+        <button type="submit" aria-label="Scan linked page {{ link.path }}">Scan page</button>
+        {% if link.scan_id %}<a href="/scan/{{ link.scan_id }}?details=1">View findings for {{ link.path }}</a>{% endif %}
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>No public links are saved for this report yet. Scan a page on the site to discover links.</p>
+  {% endif %}
+</section>
+{% endif %}
 {% endblock %}

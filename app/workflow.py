@@ -10,10 +10,11 @@ from app.network import ScanError
 from app.fix_log import append_attempt
 from app.fixer import propose
 from app.scanner import chromium, sandbox_copy, scan, scan_hosted_demo
+from app.sublinks import discover_sublinks
 from app.tickets import finish_recheck, get_scan, get_ticket, save_scan, scan_state, verified_records
 from app.triage import classify
 from app.verifier import HTMLCS_CODES, matching_codes, same_target, target_context, verify, verify_batch
-from demo_site.routes import demo_slug
+from demo_site.routes import demo_slug, origin
 
 logger = logging.getLogger(__name__)
 NOTE_SELECTORS = {
@@ -50,12 +51,14 @@ def run_scan(identifier):
     scan_state(identifier, "Scanning")
     try:
         with chromium() as browser:
-            result = scan(report["url"], browser=browser)
+            scope = origin(report["scope"]) if report.get("scope") else None
+            result = scan(report["url"], browser=browser, allowed_origin=scope)
             scan_state(identifier, "Sorting")
             items = [classify(item) for item in result["violations"]]
             summary = {"items": items, "llm": llm.status, "engine_mode": result["engine_mode"],
                        "final_url": result["final_url"], "lang": result["page_lang"], "replay": REPLAY,
-                       "htmlcs_extra": extra_htmlcs(result, items)}
+                       "htmlcs_extra": extra_htmlcs(result, items),
+                       "sublinks": discover_sublinks(result["final_url"], result["rendered_html"])}
             scan_state(identifier, "Drafting")
             with sandbox_copy(browser, result) as page:
                 summary["note_matches"] = match_note(page, report["note"])

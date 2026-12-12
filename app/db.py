@@ -38,6 +38,14 @@ def initialize():
                 origin TEXT UNIQUE NOT NULL,
                 hidden INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1))
             );
+            CREATE TABLE IF NOT EXISTS website_sublinks (
+                website_id TEXT NOT NULL REFERENCES websites(id),
+                url TEXT NOT NULL,
+                path TEXT NOT NULL,
+                label TEXT NOT NULL,
+                scan_id TEXT REFERENCES scans(id),
+                PRIMARY KEY (website_id, url)
+            );
             CREATE TABLE IF NOT EXISTS tickets (
                 id TEXT PRIMARY KEY,
                 fingerprint TEXT UNIQUE NOT NULL,
@@ -65,6 +73,9 @@ def initialize():
             );
         """)
         connection.execute("BEGIN IMMEDIATE")
+        scan_columns = {row["name"] for row in connection.execute("PRAGMA table_info(scans)")}
+        if "scope" not in scan_columns:
+            connection.execute("ALTER TABLE scans ADD COLUMN scope TEXT")
         columns = {row["name"] for row in connection.execute("PRAGMA table_info(tickets)")}
         if "website_id" not in columns:
             connection.execute("ALTER TABLE tickets ADD COLUMN website_id TEXT REFERENCES websites(id)")

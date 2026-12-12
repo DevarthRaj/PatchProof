@@ -1,0 +1,58 @@
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+
+from app import db, tickets, web
+from app.main import app
+from app.sites import get_website
+from app.sublinks import discover_sublinks
+
+
+def test_discovers_only_supported_same_site_pages():
+    root = "https://example.org/"
+    links = discover_sublinks(root, """
+        <a href="/policy/contact-us">Contact <span>Us</span></a>
+        <a href="https://example.org/policy/contact-us#top">duplicate</a>
+        <a href="https://other.example/info">Outside</a>
+        <a href="/profile?id=123">Profile</a>
+        <a href="#main">Page anchor</a>
+        <a href="/index/accused-challan">Pay Online</a>
+        <a href="/logout">End session</a>
+        <a href="/docs/report.pdf">Download</a>
+        <template><a href="/hidden">Hidden</a></template>
+        <a href="/service">Services</a>
+    """)
+    assert [(link["path"], link["label"]) for link in links] == [
+        ("/policy/contact-us", "Contact Us"), ("/service", "Services"),
+    ]
+
+
+def test_sublink_uses_normal_scanning_and_adds_findings_to_parent_website(monkeypatch, tmp_path):
+    monkeypatch.setattr(db, "DATA_DIR", tmp_path)
+    db.initialize()
+    root = "https://example.org"
+    url = root + "/policy/contact-us"
+    scan_id = tickets.create_scan(root + "/", "")
+    summary = {"final_url": root + "/", "items": [],
+               "sublinks": [{"url": url, "path": "/policy/contact-us", "label": "Contact Us"}]}
+    tickets.save_scan(tickets.get_scan(scan_id), summary, {})
+    website = summary["website_id"]
+    queued = []
+    monkeypatch.setattr(app.state, "executor", SimpleNamespace(submit=lambda worker, identifier: queued.append(
+        (worker, identifier))), raising=False)
+    client = TestClient(app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 5555))
+    endpoint = f"/website/{website}/scan-link"
+    assert client.post(endpoint, data={"url": root + "/not-discovered"}).status_code == 404
+    response = client.post(endpoint, data={"url": url}, follow_redirects=False)
+    assert response.status_code == 303
+    worker, linked_id = queued[0]
+    assert worker is web.run_scan
+    linked = tickets.get_scan(linked_id)
+    assert linked["scope"] == root and linked["url"] == url
+    finding = {"rule_id": "label", "impact": "critical", "target": ["input"]}
+    record = {"target": finding, "proposal": {"needs_review": False}, "verification": {"verdict": "rejected"}}
+    tickets.save_scan(linked, {"final_url": url, "items": [finding]}, {0: record})
+    report = get_website(website)
+    assert [ticket["path"] for ticket in report["tickets"]] == ["/policy/contact-us"]
+    assert report["sublinks"][0]["scan_id"] == linked_id
+    assert client.get(f"/scan/{linked_id}", follow_redirects=False).headers["location"].startswith(f"/website/{website}")
