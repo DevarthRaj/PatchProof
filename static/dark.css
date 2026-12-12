@@ -39,6 +39,8 @@
     --review-bg: #543206;
     --code-ink: #e8efff;
     --code-bg: #0b152c;
+    --evidence-bg: var(--code-bg);
+    --evidence-ink: var(--code-ink);
     --slime-body: #496ac9;
     --slime-rim: #6ce5ff;
     --slime-shade: #283d95;

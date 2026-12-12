@@ -15,14 +15,14 @@
   {% if verification.diff %}
   <h3>Rendered DOM diff</h3>
   <p class="muted">Selector + snippet against the rendered page</p>
-  <pre id="diff-{{ key }}" tabindex="0" aria-label="Rendered DOM diff"><code>{{ verification.diff }}</code></pre>
+  <pre class="ticket-evidence" id="diff-{{ key }}" tabindex="0" aria-label="Rendered DOM diff"><code>{{ verification.diff }}</code></pre>
   <div class="actions copy-row"><button type="button" data-copy="diff-{{ key }}">Copy diff</button><p class="copy-status" role="status" aria-live="polite"></p></div>
   {% endif %}
   {% if verification.before_tree or verification.after_tree %}
   <h3>Accessibility tree</h3>
   <div class="tree-grid tree-motion">
-    <div><h4>Before</h4><pre tabindex="0" aria-label="Accessibility tree before">{{ verification.before_tree or "No accessible node" }}</pre></div>
-    <div><h4>After</h4><pre tabindex="0" aria-label="Accessibility tree after">{{ verification.after_tree or "No accessible node" }}</pre></div>
+    <div><h4>Before</h4><pre class="ticket-evidence" tabindex="0" aria-label="Accessibility tree before">{{ verification.before_tree or "No accessible node" }}</pre></div>
+    <div><h4>After</h4><pre class="ticket-evidence" tabindex="0" aria-label="Accessibility tree after">{{ verification.after_tree or "No accessible node" }}</pre></div>
   </div>
   {% endif %}
   {% if verification.screenshot %}

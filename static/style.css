@@ -48,6 +48,8 @@
     --review-bg: #fff1c7;
     --code-ink: #e7effd;
     --code-bg: #111f3a;
+    --evidence-bg: #edf5ff;
+    --evidence-ink: #18253a;
     --slime-body: #799be9;
     --slime-rim: #81e8ff;
     --slime-shade: #4e62bb;
@@ -157,6 +159,7 @@ code, pre, #main > .url, #stopwatch { font-family: var(--mono); }
 .engine-results dd { margin: 0; color: var(--muted); }
 .tree-grid > div { min-width: 0; }
 pre { padding: .8rem; margin: 0; overflow: auto; border-radius: .4rem; background: var(--code-bg); color: var(--code-ink); }
+.ticket-evidence { background: var(--evidence-bg); color: var(--evidence-ink); }
 summary { cursor: pointer; }
 .ticket-status details { margin-top: 1rem; }
 .constructed { border-inline-start: 4px solid var(--rejected-ink); }
