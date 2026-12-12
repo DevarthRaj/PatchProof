@@ -48,6 +48,9 @@
     --review-bg: #fff1c7;
     --code-ink: #e7effd;
     --code-bg: #111f3a;
+    --slime-body: #799be9;
+    --slime-rim: #81e8ff;
+    --slime-shade: #4e62bb;
     --mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
     font: 1rem/1.55 Inter, "Segoe UI", system-ui, sans-serif;
 }
@@ -217,4 +220,131 @@ summary { cursor: pointer; }
 .theme-toggle { margin-inline-start: auto; padding: .45rem .7rem; font-size: .85rem; white-space: nowrap; }
 @media (max-width: 30rem) {
     .header-content { flex-wrap: wrap; column-gap: .65rem; row-gap: .35rem; padding-block: .45rem; }
+}
+
+/* The mascot is drawn over the page's own gradient. */
+main:has(.scan-progress-layout) { width: min(100% - 2rem, 49rem); }
+.scan-progress-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 31rem) minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(.75rem, 2.4vw, 2rem);
+}
+.scan-slime {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    align-items: end;
+    justify-items: center;
+    position: relative;
+    inset-inline-start: .75rem;
+    inset-block-start: -.35rem;
+    min-width: 0;
+    margin: 0;
+    padding-bottom: 1rem;
+}
+.slime-stage {
+    display: grid;
+    place-items: center;
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1.12;
+    pointer-events: none;
+}
+.scan-slime .slime-stage { width: min(130%, calc(100% + max(0px, 100vw - 52rem))); }
+.slime-stage canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+.slime-caption {
+    min-height: 1.55em;
+    color: var(--ink);
+    text-align: center;
+    font-size: .92rem;
+    font-weight: 700;
+}
+.brand:has(.slime-mini) {
+    display: inline-grid;
+    grid-template-columns: auto;
+    align-items: end;
+    gap: 0;
+    justify-items: center;
+    padding: .18rem 0 .4rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+.brand:has(.slime-mini):hover { background: transparent; text-decoration: underline; }
+.slime-mini {
+    grid-column: 1 / -1;
+    width: 3.2rem;
+    height: 2.25rem;
+}
+.slime-fallback {
+    position: relative;
+    width: 62%;
+    height: 60%;
+    border-radius: 55% 54% 38% 38% / 67% 67% 35% 35%;
+    background: radial-gradient(ellipse at 30% 15%, #edf8ff, transparent 33%),
+                linear-gradient(140deg, var(--slime-rim), var(--slime-body) 47%, var(--slime-shade));
+    box-shadow: inset 0 -.35em .65em rgb(16 35 90 / 24%), 0 .45em 1em rgb(16 35 90 / 18%);
+}
+.slime-fallback::after {
+    content: "";
+    position: absolute;
+    inset: 38% 14% 27%;
+    border: 1px solid var(--slime-rim);
+    border-radius: 25% 25% 46% 46%;
+    background: radial-gradient(ellipse at 30% 52%, var(--slime-rim) 7%, transparent 12%),
+                radial-gradient(ellipse at 70% 52%, var(--slime-rim) 7%, transparent 12%), #0c2342;
+}
+.slime-stage.is-webgl .slime-fallback { display: none; }
+.slime-stage:not(.is-webgl) canvas { visibility: hidden; }
+@media (max-width: 44rem) {
+    .scan-progress-layout { grid-template-columns: minmax(0, 1fr); }
+    .scan-slime { width: min(19.5rem, 97.5%); justify-self: end; inset: auto; }
+    .scan-slime .slime-stage { width: 100%; }
+}
+
+body:has(.landing) {
+    position: relative;
+    background-attachment: scroll;
+}
+body:has(.landing)::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(132deg, color-mix(in srgb, var(--surface) 28%, transparent), transparent 75%);
+    backdrop-filter: blur(10px) saturate(106%);
+}
+body:has(.landing) > :is(.site-header, main) { position: relative; }
+main:has(> .landing) { width: min(100% - 2rem, 60rem); }
+.landing-heading { max-width: 36rem; margin: 0 auto clamp(1.45rem, 4vw, 2.8rem); text-align: center; }
+.landing-heading h1 { max-width: none; margin-bottom: .55em; }
+.landing-heading .intro { max-width: 51ch; margin-inline: auto; }
+.landing-intake { align-items: center; gap: clamp(1rem, 5vw, 4rem); }
+.landing-intake .panel { margin-bottom: 0; }
+.landing-art {
+    position: relative;
+    aspect-ratio: 1.26;
+    overflow: clip;
+}
+.landing-art img {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: block;
+    width: 153%;
+    height: auto;
+    transform: translate(-50%, -50%);
+}
+@media (max-width: 45rem) {
+    .landing-intake { max-width: 32rem; margin-inline: auto; }
+    .landing-art { width: min(49%, 13rem); justify-self: center; }
+}
+@media (max-width: 23rem) {
+    .landing-heading-break { display: none; }
 }

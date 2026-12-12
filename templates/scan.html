@@ -1,5 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Scan results | PatchProof{% endblock %}
+{% block page_scripts %}
+{% if scan.state != "Failed" and not scan.summary %}<script type="module" src="/static/slime.js"></script>{% endif %}
+{% endblock %}
 {% block content %}
 <a class="back" href="/">New report</a>
 <h1>Scan results</h1>
@@ -7,12 +10,18 @@
 {% if scan.state == "Failed" %}
   <p class="error" role="alert">{{ scan.error }}</p>
 {% elif not scan.summary %}
-  <div class="panel">
-    <ol id="scan-steps">{% for step in ["Scanning", "Sorting", "Drafting", "Verifying"] %}
-      <li data-step="{{ step }}"{% if scan.state == step %} aria-current="step"{% endif %}>{{ step }}</li>
-    {% endfor %}</ol>
-    <p role="status" aria-live="polite" data-poll="/scan/{{ scan.id }}/status">{{ scan.state }}</p>
-    <p id="stopwatch" hidden></p>
+  <div class="scan-progress-layout" data-scan-progress data-phase="{{ scan.state }}">
+    <div class="panel">
+      <ol id="scan-steps">{% for step in ["Scanning", "Sorting", "Drafting", "Verifying"] %}
+        <li data-step="{{ step }}"{% if scan.state == step %} aria-current="step"{% endif %}>{{ step }}</li>
+      {% endfor %}</ol>
+      <p role="status" aria-live="polite" data-poll="/scan/{{ scan.id }}/status">{{ scan.state }}</p>
+      <p id="stopwatch" hidden></p>
+    </div>
+    <figure class="scan-slime" aria-hidden="true">
+      <div class="slime-stage" data-slime="scan"><span class="slime-fallback"></span></div>
+      <figcaption class="slime-caption" data-slime-caption></figcaption>
+    </figure>
   </div>
   <noscript><p>Refresh this page to check the scan status.</p></noscript>
 {% else %}
