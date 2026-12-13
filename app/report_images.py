@@ -39,20 +39,36 @@ def capture_slides(browser, baseline, items, scan_id):
                             if (width < 5 || height < 5) return null;
                             const box = document.createElement('div');
                             box.style.cssText = 'all:initial;position:fixed;pointer-events:none;z-index:2147483647;box-sizing:border-box;';
-                            Object.assign(box.style,{left:left+'px',top:top+'px',width:width+'px',
-                                height:height+'px',border:'5px solid '+(checked?'#008447':'#d71c35'),
+                            Object.assign(box.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'});
+                            const padX = Math.min(96, Math.max(24, width * .25));
+                            const padY = Math.min(96, Math.max(24, height * .25));
+                            const ring = document.createElement('div');
+                            ring.style.cssText = 'all:initial;position:absolute;pointer-events:none;'
+                                + 'box-sizing:border-box;border-radius:50%;background:transparent;';
+                            Object.assign(ring.style,{left:-padX+'px',top:-padY+'px',
+                                width:(width+2*padX)+'px',height:(height+2*padY)+'px',
+                                border:'5px solid '+(checked?'#008447':'#d71c35'),
                                 boxShadow:'0 0 0 2px white,inset 0 0 0 1px white'});
+                            box.append(ring);
                             document.documentElement.append(box);
                             return box;
                         }""", checked_fix)
                         try:
                             if marker.as_element() is None:
                                 continue
+                            clip = marker.evaluate("""(box, padding) => {
+                                const bounds = box.getBoundingClientRect();
+                                const x = Math.max(0, Math.floor(bounds.left - padding));
+                                const y = Math.max(0, Math.floor(bounds.top - padding));
+                                const right = Math.min(innerWidth, Math.ceil(bounds.right + padding));
+                                const bottom = Math.min(innerHeight, Math.ceil(bounds.bottom + padding));
+                                return {x, y, width: right - x, height: bottom - y};
+                            }""", 120)
                             folder = DATA_DIR / "report_images" / scan_id
                             folder.mkdir(parents=True, exist_ok=True)
                             index = len(slides)
                             page.screenshot(path=folder / f"{index}.jpg", type="jpeg", quality=82,
-                                            animations="disabled", timeout=2500)
+                                            animations="disabled", timeout=2500, clip=clip)
                             slides.append({"index": index, "rule": item["rule_id"], "selector": selector,
                                            "state": item["result_state"]})
                         finally:

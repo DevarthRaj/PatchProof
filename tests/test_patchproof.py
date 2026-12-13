@@ -1,5 +1,6 @@
 import re
 import socket
+import struct
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -58,7 +59,7 @@ def test_constructed_fix_is_rejected(label_verifications):
     assert result["before_tree"] == result["after_tree"]
 
 
-def test_rule_based_label_is_verified(label_verifications):
+def test_rule_based_label_is_verified(label_verifications, tmp_path):
     result = label_verifications["rules"]
     assert result["verdict"] == "verified_two_engines"
     assert result["axe"] == "target finding cleared"
@@ -66,6 +67,9 @@ def test_rule_based_label_is_verified(label_verifications):
     assert 'aria-label="Contact email"' in result["diff"]
     assert "Contact email" not in result["before_tree"]
     assert "Contact email" in result["after_tree"]
+    screenshot = (tmp_path / "data" / "screenshots" / result["screenshot"]).read_bytes()
+    width, height = struct.unpack_from(">II", screenshot, 16)
+    assert width >= 420 and height >= 250
 
 
 def test_banned_wording():
