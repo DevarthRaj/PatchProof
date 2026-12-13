@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Scan results | PatchProof{% endblock %}
 {% block page_scripts %}
-{% if scan.state != "Failed" and not scan.summary %}<script type="module" src="/static/slime.js"></script>{% endif %}
+{% if scan.state != "Failed" and not scan.summary %}
+<script type="module" src="/static/robot.js"></script>
+{% endif %}
 {% endblock %}
 {% block content %}
 <a class="back" href="/">New report</a>
@@ -18,9 +20,12 @@
       <p role="status" aria-live="polite" data-poll="/scan/{{ scan.id }}/status">{{ scan.state }}</p>
       <p id="stopwatch" hidden></p>
     </div>
-    <figure class="scan-slime" aria-hidden="true">
-      <div class="slime-stage" data-slime="scan"><span class="slime-fallback"></span></div>
-      <figcaption class="slime-caption" data-slime-caption></figcaption>
+    <figure class="scan-robot" aria-hidden="true">
+      <div class="robot-stage" data-robot="scan"><span class="robot-fallback"></span><span class="robot-computer-fallback"></span></div>
+      <figcaption class="robot-caption" hidden>
+        <code data-robot-caption></code>
+        <span class="robot-delay" data-robot-delay hidden>Taking longer than usual. Still working.</span>
+      </figcaption>
     </figure>
   </div>
   <noscript><p>Refresh this page to check the scan status.</p></noscript>
@@ -31,10 +36,10 @@
   {% set checked, rejected, person, skipped = groups.checked|length, groups.rejected|length, groups.person|length, groups.skipped|length %}
   <p>{{ checked + rejected + person + skipped }} problems were found on this page. {{ checked }} have checked fixes, {{ rejected }} were rejected, and {{ person }} need a person, and {{ skipped }} {{ "was" if skipped == 1 else "were" }} not attempted.</p>
   <div class="number-grid">
-    <div class="panel"><span aria-hidden="true">?</span> <strong>{{ checked }}</strong> Fixed and checked</div>
-    <div class="panel"><span aria-hidden="true">?</span> <strong>{{ rejected }}</strong> Rejected</div>
-    <div class="panel"><span aria-hidden="true">!</span> <strong>{{ person }}</strong> Needs a person</div>
-    <div class="panel"><span aria-hidden="true">&ndash;</span> <strong>{{ skipped }}</strong> Not attempted</div>
+    <div class="panel"><strong>{{ checked }}</strong> <span class="metric-label"><span class="metric-icon" aria-hidden="true">?</span> Fixed and checked</span></div>
+    <div class="panel"><strong>{{ rejected }}</strong> <span class="metric-label"><span class="metric-icon" aria-hidden="true">?</span> Rejected</span></div>
+    <div class="panel"><strong>{{ person }}</strong> <span class="metric-label"><span class="metric-icon" aria-hidden="true">!</span> Needs a person</span></div>
+    <div class="panel"><strong>{{ skipped }}</strong> <span class="metric-label"><span class="metric-icon" aria-hidden="true">&ndash;</span> Not attempted</span></div>
   </div>
   <div class="actions metadata"><span class="pill">{{ summary.engine_mode }}</span><span>{{ summary.llm }}</span>
     {% if summary.lang %}<span>Page language <code>{{ summary.lang }}</code></span>{% endif %}
