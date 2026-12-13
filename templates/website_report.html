@@ -9,7 +9,7 @@
 <p class="url">{{ site.page_url or site.origin }}</p>
 {% if scan_id %}
 <p id="stopwatch" data-tickets-ready hidden></p>
-<p><a href="/scan/{{ scan_id }}?details=1">View scan findings</a></p>
+<p><a class="button primary" href="/scan/{{ scan_id }}?details=1">View scan findings</a></p>
 {% endif %}
 {% if email_lookup %}
 <form class="actions" method="post" action="/website/{{ site.id }}/email/lookup{% if site.scan_id %}?scan={{ site.scan_id }}{% endif %}">
@@ -44,39 +44,69 @@
 </section>
 {% endif %}
 </div>
-<section class="panel">
-  <h2>{{ "Page issues by priority" if site.page_url else "Tickets by priority" }}</h2>
+{% set entries = site.issues if site.page_url else site.tickets %}
+{% set entry_noun = "issues" if site.page_url else "tickets" %}
+<section class="panel" aria-labelledby="report-tickets-title"{% if entries | length > 6 %} data-report-list="{{ entry_noun }}"{% endif %}>
+  <div class="report-list-heading">
+    <h2 id="report-tickets-title">{{ "Page issues by priority" if site.page_url else "Tickets by priority" }}</h2>
+    {% if entries | length > 6 %}
+    <span class="data-value report-list-count" role="status" data-report-list-count>{{ entries | length }} {{ entry_noun }}</span>
+    {% endif %}
+  </div>
   <p>Priority reflects the highest impact reported by axe for each ticket.</p>
   {% if site.page_url and not site.issues %}<p>No findings were recorded for this page.</p>{% elif not site.page_url and not site.tickets %}<p>No tickets have been created for this website.</p>{% endif %}
-  <ol class="finding-list">
-    {% for ticket in (site.issues if site.page_url else site.tickets) %}
+  <ol id="report-tickets-list" class="finding-list" role="list">
+    {% for ticket in entries %}
     <li>
       <div class="finding-title">
-        <strong class="pill">{{ ticket.impact|capitalize }}</strong>
-        {% if ticket.id %}<a href="/ticket/{{ ticket.id }}">{{ ticket.rule }} on {{ ticket.path }}</a>{% else %}<a href="/scan/{{ scan_id }}?details=1">{{ ticket.rule }} on {{ ticket.path }}</a>{% endif %}
+        <strong class="pill severity-{{ ticket.impact }}">{{ ticket.impact|capitalize }}</strong>
+        {% if ticket.id %}<a class="ticket-target" href="/ticket/{{ ticket.id }}">{{ ticket.rule }} on {{ ticket.path }}</a>{% else %}<a class="ticket-target" href="/scan/{{ scan_id }}?details=1">{{ ticket.rule }} on {{ ticket.path }}</a>{% endif %}
       </div>
-      <p>{{ ticket.count }} {{ "finding" if ticket.count == 1 else "findings" }} &middot; {{ ticket.state }}</p>
+      <p><span class="data-value">{{ ticket.count }} {{ "finding" if ticket.count == 1 else "findings" }}</span> &middot; {{ ticket.state }}</p>
     </li>
     {% endfor %}
   </ol>
+  {% if entries | length > 6 %}
+  <button class="report-list-toggle" type="button" data-report-list-toggle aria-controls="report-tickets-list" aria-expanded="false" hidden>Show all {{ entries | length }} {{ entry_noun }}</button>
+  {% endif %}
 </section>
 {% if dashboard_allowed(request) and not site.page_url %}
-<section class="panel">
-  <h2>Linked pages</h2>
+<section class="panel linked-pages" aria-labelledby="linked-pages-title"{% if site.sublinks | length > 6 %} data-report-list="pages"{% endif %}>
+  <div class="report-list-heading">
+    <h2 id="linked-pages-title">Linked pages</h2>
+    {% if site.sublinks %}
+    <span class="data-value report-list-count" role="status" data-report-list-count>{{ site.sublinks | length }} {{ "page" if site.sublinks | length == 1 else "pages" }}</span>
+    {% endif %}
+  </div>
   {% if site.sublinks %}
   <p>Choose a public page to scan. Its tickets appear in this website report.</p>
-  <ul class="finding-list">
+  {% if site.sublinks | length > 6 %}
+  <div class="linked-pages-search" data-linked-pages-search hidden>
+    <label for="linked-page-filter">Find a linked page</label>
+    <input id="linked-page-filter" type="search" placeholder="Page name or path" aria-controls="linked-pages-list">
+  </div>
+  {% endif %}
+  <p data-linked-pages-empty hidden>No linked pages match your search.</p>
+  <ul id="linked-pages-list" class="finding-list" role="list">
     {% for link in site.sublinks %}
-    <li>
-      <p class="url">{{ link.label or link.path }}{% if link.label %} <small>{{ link.path }}</small>{% endif %}</p>
+    <li class="linked-page-row">
+      <div class="linked-page-identity">
+        {% if link.label and link.label != link.path %}
+        <span class="linked-page-title" title="{{ link.label }}">{{ link.label }}</span>
+        {% endif %}
+        <code class="data-value linked-page-path" title="{{ link.path }}">{{ link.path }}</code>
+      </div>
       <form class="actions" method="post" action="/website/{{ site.id }}/scan-link">
         <input type="hidden" name="url" value="{{ link.url }}">
+        {% if link.scan_id %}<a href="/website/{{ site.id }}?scan={{ link.scan_id }}" aria-label="View report for {{ link.path }}">View report</a>{% endif %}
         <button type="submit" aria-label="Scan linked page {{ link.path }}">Scan page</button>
-        {% if link.scan_id %}<a href="/website/{{ site.id }}?scan={{ link.scan_id }}">View report for {{ link.path }}</a>{% endif %}
       </form>
     </li>
     {% endfor %}
   </ul>
+  {% if site.sublinks | length > 6 %}
+  <button class="report-list-toggle" type="button" data-report-list-toggle aria-controls="linked-pages-list" aria-expanded="false" hidden>Show all {{ site.sublinks | length }} pages</button>
+  {% endif %}
   {% else %}
   <p>No public links are saved for this report yet. Scan a page on the site to discover links.</p>
   {% endif %}

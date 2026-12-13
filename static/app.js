@@ -14,10 +14,12 @@ const timer = document.getElementById("stopwatch");
 if (timer) {
     const timing = JSON.parse(sessionStorage.getItem("patchproof-timer") || "null");
     if (timing) {
+        const scanTimer = timer.closest("[data-scan-progress]");
         timer.hidden = false;
         const updateTimer = () => {
-            const seconds = Math.max(0, Date.now() - timing.start) / 1000;
-            timer.textContent = timing.label + " " + seconds.toFixed(1) + " seconds";
+            const seconds = (Math.max(0, Date.now() - timing.start) / 1000).toFixed(1);
+            timer.textContent = timing.label + " " + seconds + " seconds";
+            if (scanTimer) timer.dataset.elapsedSeconds = seconds;
         };
         updateTimer();
         if (timer.hasAttribute("data-tickets-ready")) sessionStorage.removeItem("patchproof-timer");
@@ -49,29 +51,13 @@ function presentStatus(message) {
     }
 }
 
-async function presentScanProgress(result) {
-    const target = result.message === "Complete"
-        ? scanSteps.length
-        : scanSteps.findIndex(step => step.dataset.step === result.message);
-    // A poll can span several real stages. Present the crossed stages in order.
-    const current = scanSteps.findIndex(step => step.dataset.step === scanProgress.dataset.phase);
-    for (let index = current + 1; index < target; index += 1) {
-        presentStatus(scanSteps[index].dataset.step);
-        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-            await new Promise(resolve => setTimeout(resolve, 460));
-        }
-    }
-    if (result.message !== "Complete") presentStatus(result.message);
-}
-
 if (status) {
     async function poll() {
         try {
             const response = await fetch(status.dataset.poll, { cache: "no-store" });
             if (!response.ok) throw new Error("Status request failed");
             const result = await response.json();
-            if (scanProgress) await presentScanProgress(result);
-            else presentStatus(result.message);
+            if (!scanProgress || result.message !== "Complete") presentStatus(result.message);
             if (result.done) {
                 if (result.next_url) window.location.replace(result.next_url);
                 else window.location.reload();
@@ -96,6 +82,41 @@ for (const button of document.querySelectorAll("[data-copy]")) {
             feedback.textContent = "Select the text and copy it with your keyboard.";
         }
     });
+}
+
+for (const section of document.querySelectorAll("[data-report-list]")) {
+    const noun = section.dataset.reportList;
+    const search = section.querySelector("input[type=search]");
+    const toggle = section.querySelector("[data-report-list-toggle]");
+    const count = section.querySelector("[data-report-list-count]");
+    const empty = section.querySelector("[data-linked-pages-empty]");
+    const rows = [...document.getElementById(toggle.getAttribute("aria-controls")).children];
+    let expanded = false;
+
+    function filterPages() {
+        const query = search?.value.trim().toLowerCase();
+        let visible = 0;
+        for (const [index, row] of rows.entries()) {
+            row.hidden = query ? !row.querySelector(".linked-page-identity").textContent.toLowerCase().includes(query)
+                : !expanded && index >= 6;
+            if (!row.hidden) visible++;
+        }
+        count.textContent = visible === rows.length ? `${rows.length} ${noun}` : `${visible} of ${rows.length} ${noun}`;
+        if (empty) empty.hidden = visible !== 0;
+        toggle.hidden = Boolean(query);
+        toggle.setAttribute("aria-expanded", String(expanded));
+        toggle.textContent = expanded ? `Show fewer ${noun}` : `Show all ${rows.length} ${noun}`;
+    }
+
+    if (search) {
+        section.querySelector("[data-linked-pages-search]").hidden = false;
+        search.addEventListener("input", filterPages);
+    }
+    toggle.addEventListener("click", () => {
+        expanded = !expanded;
+        filterPages();
+    });
+    filterPages();
 }
 
 

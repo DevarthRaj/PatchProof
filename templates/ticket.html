@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% macro evidence(verification, key) %}
+{% macro evidence(verification, key, show_screenshot=false) %}
   {% if verification.scope %}<p>{{ verification.scope }}</p>{% endif %}
   {% if verification.reason %}<p>{{ verification.reason }}</p>{% endif %}
   <dl class="engine-results">
@@ -25,7 +25,7 @@
     <div><h4>After</h4><pre class="ticket-evidence" tabindex="0" aria-label="Accessibility tree after">{{ verification.after_tree or "No accessible node" }}</pre></div>
   </div>
   {% endif %}
-  {% if verification.screenshot %}
+  {% if show_screenshot and verification.screenshot %}
   <h3>Affected element</h3>
   <img class="element-shot" src="/ticket/{{ ticket.id }}/image/{{ verification.screenshot }}" alt="Affected element outlined in red">
   {% endif %}
@@ -33,10 +33,13 @@
 {% block title %}Fix ticket | PatchProof{% endblock %}
 {% block content %}
 <a class="back" href="/">New report</a>
+{% set previews = ticket.payload.records | selectattr("verification.screenshot") | list %}
+<div class="ticket-overview{% if previews %} ticket-overview-with-preview{% endif %}">
+<div>
 <h1>{{ ticket_name }} ({{ targets }} {{ "field" if ticket_name == "Form labels" else "target" }}{{ "s" if targets != 1 else "" }})</h1>
-<p>{{ fix_count }} {{ "fix" if fix_count == 1 else "fixes" }}, {{ lines_changed }} lines changed</p>
+<p class="data-value">{{ fix_count }} {{ "fix" if fix_count == 1 else "fixes" }}, {{ lines_changed }} lines changed</p>
 <p class="url">{{ ticket.url }}</p>
-<p>Priority <strong>{{ priority|capitalize }}</strong></p>
+<p>Priority <strong class="pill severity-{{ priority }}">{{ priority|capitalize }}</strong></p>
 <form method="post" action="/ticket/{{ ticket.id }}/explain">
   <button type="submit">Explain the user impact</button>
 </form>
@@ -66,6 +69,20 @@
   </ol></details>
   <p><a href="/ticket/{{ ticket.id }}">Ticket link</a></p>
 </section>
+</div>
+{% if previews %}
+<aside class="panel ticket-preview" aria-labelledby="ticket-preview-title">
+  <h2 id="ticket-preview-title">{{ "Affected element" if previews | length == 1 else "Affected elements" }}</h2>
+  {% for record in previews %}
+  {% set image_url = "/ticket/" ~ ticket.id ~ "/image/" ~ record.verification.screenshot %}
+  <figure>
+    <a href="{{ image_url }}"><img src="{{ image_url }}" alt="Open the screenshot of {{ record.target.selector }} outlined in red"></a>
+    <figcaption><code class="data-value">{{ record.target.selector }}</code></figcaption>
+  </figure>
+  {% endfor %}
+</aside>
+{% endif %}
+</div>
 {% for record in ticket.payload.records %}
   {% set verification = record.verification %}
   {% set record_number = loop.index %}
@@ -81,7 +98,7 @@
   <section class="panel constructed">
     <h2>Constructed fix attempt</h2>
     <p><strong>{{ verdict_names[attempt.verification.verdict] }}</strong> · Source {{ attempt.proposal.source }}</p>
-    {{ evidence(attempt.verification, "rejected-" ~ record_number ~ "-" ~ loop.index) }}
+    {{ evidence(attempt.verification, "rejected-" ~ record_number ~ "-" ~ loop.index, true) }}
   </section>
   {% endfor %}
 {% endfor %}

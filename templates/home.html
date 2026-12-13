@@ -1,12 +1,10 @@
 {% extends "base.html" %}
-{% block page_scripts %}<script type="module" src="/static/slime.js"></script>{% endblock %}
 {% block content %}
 <div class="landing">
   <div class="landing-split">
     <section class="landing-heading">
       <h1>Find accessibility issues on public pages</h1>
       <p class="intro">Scan a page, see who gets stuck, and give developers a fix ticket they can check.</p>
-      <div class="slime-stage landing-mascot" data-slime="hero" aria-hidden="true"><span class="slime-fallback"></span></div>
     </section>
     <section class="panel" aria-label="Scan a public page">
       <form action="/scan" method="post">

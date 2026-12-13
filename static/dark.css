@@ -1,47 +1,32 @@
 :root {
     color-scheme: dark;
-    --canvas: #111c34;
-    --sky:
-        radial-gradient(ellipse at 8% 7%, #203d7c 0%, transparent 46%),
-        radial-gradient(ellipse at 96% 26%, #15516c 0%, transparent 54%),
-        radial-gradient(ellipse at 59% 85%, #202954 0%, transparent 52%),
-        linear-gradient(140deg, #122746 0%, #11192f 65%, #122842 100%);
-    --surface: #152039;
-    --glass-base: #11274a;
-    --glass: linear-gradient(128deg, rgb(19 39 82 / 92%), rgb(11 34 68 / 82%));
-    --bar-base: #0b2143;
-    --bar: linear-gradient(110deg, rgb(9 27 63 / 92%), rgb(7 35 51 / 87%));
-    --row: #1b2941;
-    --current: #111c32;
-    --shine: rgb(165 198 249 / 15%);
-    --rim: rgb(134 174 231 / 33%);
-    --shadow: 0 15px 33px -16px rgb(2 8 25 / 79%), 0 2px 7px rgb(2 8 25 / 20%);
-    --ink: #e9f1ff;
-    --muted: #b7c6df;
-    --line: #384e75;
-    --accent: #74afff;
-    --accent-fill: linear-gradient(135deg, #80baff, #5395f1);
-    --accent-shadow: 0 5px 12px rgb(1 11 36 / 35%);
-    --focus: #98c6ff;
-    --link: #a9ceff;
-    --control-line: #798db1;
-    --hover: #263a58;
-    --on-accent: #071832;
-    --accent-hover: #8dbfff;
-    --pill-ink: #c9e2ff;
-    --pill-surface: #1e4071;
+    --canvas: #0a0a0c;
+    --surface: #141416;
+    --row: #1b1b1e;
+    --current: #25252b;
+    --ink: #f0ede7;
+    --muted: #bcb7ae;
+    --line: #403e3e;
+    --accent: #c0cee6;
+    --focus: #d4dff3;
+    --link: #bccbe5;
+    --control-line: #827e78;
+    --hover: #232326;
+    --on-accent: #151b26;
+    --accent-hover: #d7e1f1;
+    --pill-ink: #d3cec5;
+    --pill-surface: #262527;
     --danger: #ffb6ae;
     --success-ink: #a8f0c0;
     --success-bg: #103c29;
     --rejected-ink: #ffc3be;
     --rejected-bg: #552728;
+    --serious-ink: #ffd3b4;
+    --serious-bg: #562d1b;
     --review-ink: #ffe0a2;
     --review-bg: #543206;
-    --code-ink: #e8efff;
-    --code-bg: #0b152c;
+    --code-ink: #f0ede7;
+    --code-bg: #1b1b1e;
     --evidence-bg: var(--code-bg);
     --evidence-ink: var(--code-ink);
-    --slime-body: #496ac9;
-    --slime-rim: #6ce5ff;
-    --slime-shade: #283d95;
 }
