@@ -270,27 +270,56 @@ def verify_batch(browser, baseline, drafts):
             if ops[0]["op"] == "placeholder_color":
                 css = ops[0]["selector"] + "::placeholder { color: " + ops[0]["value"] + " !important; opacity: 1 !important; }"
                 result["diff"] = "\n".join(difflib.unified_diff([], [css], fromfile="before.css", tofile="sandbox.css", lineterm=""))
-            result["screenshot"] = _screenshot(locator)
+            result["screenshot"] = _screenshot(page, locator)
         return results
 
 
-def _screenshot(locator):
+def _screenshot(page, locator):
     name = uuid4().hex + ".png"
     folder = DATA_DIR / "screenshots"
-    folder.mkdir(parents=True, exist_ok=True)
-    old = locator.evaluate("""node => {
-        const previous = node.getAttribute('style');
-        node.style.setProperty('outline', '3px solid #e40019', 'important');
-        node.style.setProperty('outline-offset', '-3px', 'important');
-        return previous;
-    }""")
+    shot = None
     try:
-        locator.screenshot(path=folder / name, timeout=2000, animations="disabled")
+        if not locator.is_visible():
+            return None
+        shot = locator.evaluate_handle("""node => {
+            node.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});
+            const bounds = node.getBoundingClientRect();
+            const clamp = (value, limit) => Math.max(0, Math.min(value, limit));
+            const left = clamp(Math.floor(bounds.left - 4), innerWidth - 2) + 1;
+            const top = clamp(Math.floor(bounds.top - 4), innerHeight - 2) + 1;
+            const right = clamp(Math.ceil(bounds.right + 4), innerWidth - 1);
+            const bottom = clamp(Math.ceil(bounds.bottom + 4), innerHeight - 1);
+            if (right <= left || bottom <= top) return null;
+            const padX = Math.min(96, Math.max(24, (right - left) * .25));
+            const padY = Math.min(96, Math.max(24, (bottom - top) * .25));
+            const width = Math.min(innerWidth, Math.max(420, right - left + Math.max(96, 2 * padX + 24)));
+            const height = Math.min(innerHeight, Math.max(250, bottom - top + Math.max(96, 2 * padY + 24)));
+            const x = clamp(Math.round((left + right - width) / 2), innerWidth - width);
+            const y = clamp(Math.round((top + bottom - height) / 2), innerHeight - height);
+            const marker = document.createElement('div');
+            marker.style.cssText = 'all:initial;position:fixed;z-index:2147483647;pointer-events:none;'
+                + 'box-sizing:border-box;border:5px solid #d71c35;border-radius:50%;background:transparent;'
+                + 'box-shadow:0 0 0 2px white,inset 0 0 0 1px white';
+            Object.assign(marker.style, {left: (left - padX) + 'px', top: (top - padY) + 'px',
+                width: (right - left + 2 * padX) + 'px', height: (bottom - top + 2 * padY) + 'px'});
+            document.documentElement.append(marker);
+            return {marker, clip: {x, y, width, height}};
+        }""", timeout=2000)
+        clip = shot.evaluate("shot => shot?.clip")
+        if clip is None:
+            return None
+        folder.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=folder / name, clip=clip, timeout=2000, animations="disabled")
         return name
-    except Error:
+    except (Error, OSError):
         return None
     finally:
-        locator.evaluate("(node, old) => old === null ? node.removeAttribute('style') : node.setAttribute('style', old)", old)
+        if shot is not None:
+            try:
+                shot.evaluate("shot => shot?.marker.remove()")
+                shot.dispose()
+            except Error:
+                pass
 
 
 def _evaluate(baseline, after, target, locator, before_html, before_tree, counts, after_counts, new_keys):

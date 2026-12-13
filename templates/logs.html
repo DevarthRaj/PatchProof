@@ -9,7 +9,7 @@
   <a href="/scan/{{ scan.id }}?details=1">Open scan findings</a>
   {% for label, entries in scan.groups.items() %}
   <details{% if entries and loop.index == 2 %} open{% endif %}>
-    <summary>{{ label }} ({{ entries|length }})</summary>
+    <summary>{{ label }} <span class="data-value">({{ entries|length }})</span></summary>
     {% if entries %}
     <ul class="finding-list">
       {% for entry in entries %}
